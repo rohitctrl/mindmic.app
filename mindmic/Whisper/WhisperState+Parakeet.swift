@@ -8,7 +8,7 @@ extension WhisperState {
     }
 
     private func parakeetVersion(for modelName: String) -> AsrModelVersion {
-        modelName.lowercased().contains("v2") ? .v2 : .v3
+        AsrModelVersion(modelNamed: modelName)
     }
 
     private func parakeetCacheDirectory(for version: AsrModelVersion) -> URL {
@@ -27,6 +27,11 @@ extension WhisperState {
         parakeetDownloadStates[model.name] ?? false
     }
 
+    /// FluidAudio counts the download as the first half and getting the model ready as the second.
+    nonisolated static func downloadedPart(of progress: DownloadProgress) -> Double {
+        min(1, max(0, progress.fractionCompleted * 2))
+    }
+
     @MainActor
     func downloadParakeetModel(_ model: ParakeetModel) async {
         if isParakeetModelDownloaded(model) {
@@ -37,18 +42,17 @@ extension WhisperState {
         parakeetDownloadStates[modelName] = true
         downloadProgress[modelName] = 0.0
 
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { timer in
-            Task { @MainActor in
-                if let currentProgress = self.downloadProgress[modelName], currentProgress < 0.9 {
-                    self.downloadProgress[modelName] = currentProgress + 0.005
-                }
-            }
-        }
-
         let version = parakeetVersion(for: modelName)
 
         do {
-            _ = try await AsrModels.downloadAndLoad(version: version)
+            _ = try await AsrModels.downloadAndLoad(version: version) { progress in
+                let part = Self.downloadedPart(of: progress)
+                Task { @MainActor in
+                    // Never backwards: the files are checked again one by one after the download.
+                    guard let shown = self.downloadProgress[modelName], part > shown else { return }
+                    self.downloadProgress[modelName] = part
+                }
+            }
 
             _ = try await VadManager()
 
@@ -58,7 +62,6 @@ extension WhisperState {
             UserDefaults.standard.set(false, forKey: parakeetDefaultsKey(for: modelName))
         }
 
-        timer.invalidate()
         parakeetDownloadStates[modelName] = false
         downloadProgress[modelName] = nil
 

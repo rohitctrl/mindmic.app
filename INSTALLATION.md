@@ -1,6 +1,6 @@
 # MindMic Installation Guide
 
-This guide covers all methods for installing MindMic on macOS. MindMic is distributed as an unsigned application to avoid Apple Developer fees, which means you'll see security warnings during installation - this is normal and safe.
+Mindmic is free of Apple's $99 a year membership, so Apple hasn't checked it. The one line install is the easiest way in. With a normal download, macOS asks you once to allow the app.
 
 ## System Requirements
 
@@ -11,7 +11,19 @@ This guide covers all methods for installing MindMic on macOS. MindMic is distri
 
 ## Installation Methods
 
-### Method 1: Homebrew (Recommended for Technical Users)
+### One line in Terminal (recommended)
+
+Open Terminal, paste this line and press Return:
+
+```bash
+curl -fsSL https://github.com/rohitctrl/mindmic.app/releases/latest/download/install.sh | bash
+```
+
+It downloads Mindmic from the release page, checks that it is the published file, puts it in Applications and opens it. It asks for no password. Run the same line again to update. Your settings, transcripts and permissions stay. You can [read the script](./install.template.sh) first.
+
+---
+
+### Homebrew
 
 Homebrew provides the easiest installation and update experience.
 
@@ -29,7 +41,7 @@ Homebrew 6.0.0 and newer require explicit trust for third-party taps. Installing
 1. Open Finder and go to Applications folder
 2. Double-click MindMic.app. macOS says it can't verify the app. Click **Done**
 3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the MindMic message
-4. If macOS says the app is **"damaged"**, run `xattr -dr com.apple.quarantine /Applications/MindMic.app` in Terminal and open it again
+4. If macOS says something else, for example that the app is **"damaged"**, don't open it and [tell us](https://github.com/rohitctrl/mindmic.app/issues)
 5. Grant permissions when prompted:
    - Microphone access
    - Screen recording access (for Power Mode)
@@ -49,13 +61,13 @@ brew uninstall --cask mindmic
 
 ---
 
-### Method 2: Direct Download (Manual Installation)
+### Normal download
 
 #### Step 1: Download
 
 Visit the [GitHub Releases page](https://github.com/rohitctrl/mindmic.app/releases) and download the latest:
-- `MindMic-2.0-unsigned.dmg` (recommended) or
-- `MindMic-2.0-unsigned.zip`
+- `MindMic-2.1.0.dmg` (recommended) or
+- `MindMic-2.1.0.zip`
 
 #### Step 2: Verify Download (Optional but Recommended)
 
@@ -63,10 +75,10 @@ Check the SHA256 checksum matches the one in the release notes:
 
 ```bash
 # For DMG
-shasum -a 256 ~/Downloads/MindMic-2.0-unsigned.dmg
+shasum -a 256 ~/Downloads/MindMic-2.1.0.dmg
 
 # For ZIP
-shasum -a 256 ~/Downloads/MindMic-2.0-unsigned.zip
+shasum -a 256 ~/Downloads/MindMic-2.1.0.zip
 ```
 
 #### Step 3: Install
@@ -85,7 +97,7 @@ shasum -a 256 ~/Downloads/MindMic-2.0-unsigned.zip
 1. Open Finder → Applications folder
 2. Double-click MindMic.app. macOS says it can't verify the app (*"Apple could not verify MindMic is free of malware"*). Click **Done**
 3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the MindMic message
-4. If macOS says the app is **"damaged"**, see Troubleshooting below
+4. If macOS says something else, for example that the app is **"damaged"**, don't open it and [tell us](https://github.com/rohitctrl/mindmic.app/issues)
 5. Grant permissions when prompted
 
 ---
@@ -94,15 +106,14 @@ shasum -a 256 ~/Downloads/MindMic-2.0-unsigned.zip
 
 ### Why Do I See Security Warnings?
 
-MindMic is distributed as an **unsigned application** to avoid the $99/year Apple Developer fee. This means:
+MindMic is signed with its own certificate instead of one from Apple, to avoid the $99/year Apple Developer fee. This means:
 
-- **Gatekeeper Warning**: macOS shows "can't be opened because Apple cannot check it for malicious software"
-- **This is normal** for unsigned applications
-- **This does not indicate malware** - the app is safe and open source
+- **Gatekeeper Warning**: macOS shows "Apple could not verify mindmic is free of malware"
+- **This is normal** for apps that Apple has not checked
+- **The source code is public**, so anyone can check it
 
 ### How to Bypass Security Warnings
 
-**Method 1: System Settings (works on every macOS version)**
 1. Try to open MindMic.app (you'll see the warning)
 2. Open System Settings → Privacy & Security
 3. Find the security section about MindMic
@@ -110,14 +121,9 @@ MindMic is distributed as an **unsigned application** to avoid the $99/year Appl
 
 > On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses this check. Use Open Anyway.
 
-**Method 2: Terminal**
-```bash
-xattr -dr com.apple.quarantine /Applications/MindMic.app
-```
-
 ### After First Launch
 
-Once you've successfully opened MindMic using one of these methods, macOS will remember your choice and you can launch it normally (double-click) in the future.
+Once you've successfully opened MindMic this way, macOS will remember your choice and you can launch it normally (double-click) in the future.
 
 ## Granting Permissions
 
@@ -150,11 +156,11 @@ MindMic uses Apple Events to integrate with browsers and other applications. Thi
 
 ### App Won't Open
 
-**Problem**: "MindMic.app can't be opened because Apple cannot check it for malicious software"
+**Problem**: "mindmic" Not Opened. Apple could not verify "mindmic" is free of malware
 
 **Solution**:
 1. Open System Settings → Privacy & Security and click "Open Anyway" next to the MindMic message
-2. If it says the app is "damaged", run `xattr -dr com.apple.quarantine /Applications/MindMic.app` and open it again
+2. If it says the app is "damaged", don't open it. Delete it, download it again, and [tell us](https://github.com/rohitctrl/mindmic.app/issues) if it stays
 3. This is only required on first launch
 
 ### Permission Issues
@@ -238,7 +244,7 @@ Always verify your download using SHA256 checksums:
 2. Copy the SHA256 checksum from the release notes
 3. Run this command in Terminal:
    ```bash
-   shasum -a 256 ~/Downloads/MindMic-2.0-unsigned.dmg
+   shasum -a 256 ~/Downloads/MindMic-2.1.0.dmg
    ```
 4. Compare the output with the checksum from the release notes
 
@@ -267,16 +273,16 @@ If you experience issues and have solutions:
 ## FAQ
 
 **Q: Is MindMic safe to use?**
-A: Yes! MindMic is open source and the code is publicly available for review. The security warnings are due to unsigned distribution, not malicious software.
+A: The code is public, so anyone can review it. The warning appears because Apple has not checked the app.
 
-**Q: Why isn't MindMic signed?**
-A: Apple Developer Program costs $99/year. Unsigned distribution allows MindMic to be available for free.
+**Q: Why hasn't Apple checked MindMic?**
+A: That needs the Apple Developer Program, which costs $99/year.
 
 **Q: Will this affect my computer's security?**
 A: No. MindMic only requests permissions it needs for transcription and enhancement features.
 
 **Q: How do updates work?**
-A: With Homebrew: `brew upgrade --cask mindmic`. With manual installation: download new versions from GitHub releases.
+A: With Homebrew: `brew upgrade --cask mindmic`. Otherwise Mindmic tells you when there is a new version, or you run the one line install again.
 
 **Q: Can I use this on an Intel Mac?**
 A: Not with the current build. Releases are Apple Silicon only (M1 or newer), macOS 14.0+.

@@ -7,33 +7,19 @@ struct AnimatedSaveButton: View {
     @State private var showingSavePanel = false
     
     var body: some View {
-        Menu {
-            Button("Save as TXT") {
-                saveFile(as: .plainText, extension: "txt")
-            }
-            
-            Button("Save as MD") {
-                saveFile(as: .text, extension: "md")
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: isSaved ? "checkmark" : "square.and.arrow.down")
-                    .font(.system(size: 12, weight: isSaved ? .bold : .regular))
-                    .foregroundColor(.white)
+        InkMenuButton(title: "Save") {
+            [InkMenuSection(nil, [
+                InkMenuItem("Save as TXT") { saveFile(as: .plainText, extension: "txt") },
+                InkMenuItem("Save as MD") { saveFile(as: .text, extension: "md") },
+            ])]
+        } label: { _ in
+            HStack(spacing: 9) {
+                InkSymbol(isSaved ? .tick : .save, size: 16)
                 Text(isSaved ? "Saved" : "Save")
-                    .font(.system(size: 12, weight: isSaved ? .medium : .regular))
-                    .foregroundColor(.white)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(isSaved ? Color.green.opacity(0.8) : Color.orange)
-            )
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isSaved ? 1.05 : 1.0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSaved)
+        .buttonStyle(InkButtonStyle(kind: .outlined, size: .medium))
+        .fixedSize()
     }
     
     private func saveFile(as contentType: UTType, extension fileExtension: String) {

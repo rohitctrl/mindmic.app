@@ -13,24 +13,19 @@ class DictionaryContextService {
         
         allWords.append(predefinedWords)
         
-        if let customWords = getCustomDictionaryWords() {
+        let customWords = customWords
+        if !customWords.isEmpty {
             allWords.append(customWords.joined(separator: ", "))
         }
         
         let wordsText = allWords.joined(separator: ", ")
         return "Important Vocabulary: \(wordsText)"
     }
-    private func getCustomDictionaryWords() -> [String]? {
-        guard let data = UserDefaults.standard.data(forKey: "CustomDictionaryItems") else {
-            return nil
-        }
-        
-        do {
-            let items = try JSONDecoder().decode([DictionaryItem].self, from: data)
-            let words = items.map { $0.word }
-            return words.isEmpty ? nil : words
-        } catch {
-            return nil
-        }
+
+    /// The words the user added.
+    var customWords: [String] {
+        guard let data = UserDefaults.standard.data(forKey: "CustomDictionaryItems"),
+              let items = try? JSONDecoder().decode([DictionaryItem].self, from: data) else { return [] }
+        return items.map(\.word)
     }
 }

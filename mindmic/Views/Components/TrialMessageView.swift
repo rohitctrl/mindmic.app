@@ -12,60 +12,38 @@ struct TrialMessageView: View {
     }
     
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 20))
-                .foregroundColor(iconColor)
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            }
-            
-            Spacer()
-            
-            HStack(spacing: 12) {
-                Button(action: {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                InkSymbol(.info, size: 24)
+                
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).ink(17, .bold, tracking: -0.015, line: 20)
+                    Text(message)
+                        .ink(14, line: 18)
+                        .foregroundStyle(noteColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                
+                InkButton("Enter License", kind: type == .expired ? .onInk : .outlined, size: .medium) {
                     onAddLicenseKey?()
-                }) {
-                    Text("Enter License")
-                        .font(.system(size: 13, weight: .medium))
                 }
-                .buttonStyle(.bordered)
-
-                Button(action: {
-                    if let url = URL(string: "https://mindmic.xyz") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }) {
-                    Text("Buy License")
-                        .font(.system(size: 13, weight: .medium))
+                InkButton("Buy License", kind: type == .expired ? .filledOnInk : .filled, size: .medium) {
+                    NSWorkspace.shared.open(AppLinks.purchase)
                 }
-                .buttonStyle(.borderedProminent)
             }
+            .padding(.leading, 36)
+            .padding(.trailing, 24)
+            .padding(.vertical, 10)
+            .frame(minHeight: 63)
+            .foregroundStyle(textColor)
+            .inkOnPink(type == .warning)
+            .background(backgroundColor)
+            InkRule(3)
         }
-        .padding()
-        .background(backgroundColor)
-        .cornerRadius(12)
-    }
-    
-    private var icon: String {
-        switch type {
-        case .warning: return "exclamationmark.triangle.fill"
-        case .expired: return "xmark.circle.fill"
-        case .info: return "info.circle.fill"
-        }
-    }
-    
-    private var iconColor: Color {
-        switch type {
-        case .warning: return .orange
-        case .expired: return .red
-        case .info: return .blue
-        }
+        // A scrolling page that starts at the title bar also reaches behind it, and would take the clicks.
+        .zIndex(1)
     }
     
     private var title: String {
@@ -78,9 +56,21 @@ struct TrialMessageView: View {
     
     private var backgroundColor: Color {
         switch type {
-        case .warning: return Color.orange.opacity(0.1)
-        case .expired: return Color.red.opacity(0.1)
-        case .info: return Color.blue.opacity(0.1)
+        case .warning: return Ink.pink
+        case .expired: return Ink.ink
+        case .info: return Ink.paper
         }
     }
-} 
+    
+    private var textColor: Color {
+        switch type {
+        case .warning: return Ink.onPink
+        case .expired: return Ink.onInk
+        case .info: return Ink.ink
+        }
+    }
+    
+    private var noteColor: Color {
+        type == .info ? Ink.soft : textColor
+    }
+}

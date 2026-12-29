@@ -1,7 +1,5 @@
 # MindMic - AI Voice Transcription for Mac
 
-![MindMic Logo](https://imgur.com/placeholder-icon-url) <!-- Replace with actual app icon -->
-
 **MindMic** is a powerful macOS voice transcription application that transforms your spoken words into text with advanced AI enhancement. Perfect for meetings, lectures, interviews, and personal notes.
 
 ## ✨ Features
@@ -47,10 +45,19 @@
 
 ### Installation
 
-1. **Download the latest version** from [GitHub Releases](https://github.com/rohitctrl/mindmic.app/releases)
-2. **Open the downloaded `.dmg` file**
-3. **Drag MindMic to your Applications folder**
-4. **Launch the app** from Applications or Launchpad
+Open Terminal, paste this line and press Return:
+
+```bash
+curl -fsSL https://github.com/rohitctrl/mindmic.app/releases/latest/download/install.sh | bash
+```
+
+Or use Homebrew:
+
+```bash
+brew install --cask rohitctrl/tap/mindmic
+```
+
+Or download the `.dmg` file from [GitHub Releases](https://github.com/rohitctrl/mindmic.app/releases). With Homebrew and the `.dmg`, macOS stops the app the first time, because Apple hasn't checked it. See the [installation guide](./INSTALLATION.md).
 
 ### First Run Setup
 
@@ -175,7 +182,9 @@ Set up global hotkeys for:
 
 ## 📄 License
 
-MindMic is available under a commercial license. See the [LICENSE](./LICENSE) file for details.
+MindMic is free software under the GNU General Public License, version 3. See [LICENSE](./LICENSE) for the terms, [NOTICE](./NOTICE) for the copyright and changes, and [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt) for the work of others it includes.
+
+You may charge for copies, and anyone who gets a copy may change and share it under the same license. Every release needs its complete source code available next to it.
 
 ## 📊 Version History
 
@@ -188,5 +197,3 @@ See the [CHANGELOG](./CHANGELOG.md) for detailed release notes and version histo
 ---
 
 **Made with ❤️ for macOS users who value productivity and privacy**
-
-[![Download on the Mac App Store](https://imgur.com/app-store-badge-url)](https://github.com/rohitctrl/mindmic.app/releases) <!-- Replace with actual badge and store link -->

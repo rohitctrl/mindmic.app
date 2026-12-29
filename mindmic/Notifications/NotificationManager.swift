@@ -14,7 +14,9 @@ class NotificationManager {
         title: String,
         type: AppNotificationView.NotificationType,
         duration: TimeInterval = 5.0,
-        onTap: (() -> Void)? = nil
+        onTap: (() -> Void)? = nil,
+        action: (title: String, run: () -> Void)? = nil,
+        onDecline: (() -> Void)? = nil
     ) {
         dismissTimer?.invalidate()
         dismissTimer = nil
@@ -38,7 +40,9 @@ class NotificationManager {
                     self?.dismissNotification()
                 }
             },
-            onTap: onTap
+            onTap: onTap,
+            action: action,
+            onDecline: onDecline
         )
         let hostingController = NSHostingController(rootView: notificationView)
         let size = hostingController.view.fittingSize
@@ -89,7 +93,7 @@ class NotificationManager {
         
         // Position notification near bottom of screen with appropriate spacing
         let bottomPadding: CGFloat = 24
-        let componentHeight: CGFloat = 34
+        let componentHeight = MiniRecorderView.block.height + MiniRecorderView.slip
         let notificationSpacing: CGFloat = 16
         let notificationY = screenRect.minY + bottomPadding + componentHeight + notificationSpacing
         

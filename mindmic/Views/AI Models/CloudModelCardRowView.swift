@@ -20,10 +20,7 @@ struct CloudModelCardView: View {
     }
     
     private var isConfigured: Bool {
-        guard let savedKey = UserDefaults.standard.string(forKey: "\(providerKey)APIKey") else {
-            return false
-        }
-        return !savedKey.isEmpty
+        APIKeyStore.shared.key(for: providerKey) != nil
     }
     
     private var providerKey: String {
@@ -44,221 +41,79 @@ struct CloudModelCardView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Main card content
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    headerSection
-                    metadataSection
-                    descriptionSection
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                
-                actionSection
-            }
-            .padding(16)
-            
+        ModelRow(name: model.displayName, tags: [tag], note: model.description) {
+            ModelFact(model.provider.rawValue, icon: .cloud)
+            ModelFact(model.language, icon: .globe)
+            ModelScore("Accuracy", model.accuracy * 10)
+        } extra: {
             // Expandable configuration section
             if isExpanded {
-                Divider()
-                    .padding(.horizontal, 16)
-                
                 configurationSection
-                    .padding(16)
+                    .padding(.top, 14)
+            }
+        } actions: {
+            if isCurrent {
+                // The tag next to the name says it
+            } else if isConfiguredState {
+                InkButton("Set as Default", kind: .outlined, size: .medium, action: setDefaultAction)
+            } else {
+                InkButton("Configure", icon: .sliders, size: .medium) {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        isExpanded.toggle()
+                    }
+                }
+            }
+            
+            if isConfiguredState {
+                ModelMenu(model: model.displayName) {
+                    [InkMenuItem("Remove API Key", icon: .trash) { clearAPIKey() }]
+                }
             }
         }
-        .background(CardBackground(isSelected: isCurrent, useAccentGradientWhenSelected: isCurrent))
         .onAppear {
             loadSavedAPIKey()
             isConfiguredState = isConfigured
         }
     }
     
-    private var headerSection: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(model.displayName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(.labelColor))
-            
-            statusBadge
-            
-            Spacer()
-        }
-    }
-    
-    private var statusBadge: some View {
-        Group {
-            if isCurrent {
-                Text("Default")
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor))
-                    .foregroundColor(.white)
-            } else if isConfiguredState {
-                Text("Configured")
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color(.systemGreen).opacity(0.2)))
-                    .foregroundColor(Color(.systemGreen))
-            } else {
-                Text("Setup Required")
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color(.systemOrange).opacity(0.2)))
-                    .foregroundColor(Color(.systemOrange))
-            }
-        }
-    }
-    
-    private var metadataSection: some View {
-        HStack(spacing: 12) {
-            // Provider
-            Label(model.provider.rawValue, systemImage: "cloud")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-            
-            // Language
-            Label(model.language, systemImage: "globe")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-            
-            Label("Cloud Model", systemImage: "icloud")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-            
-            // Accuracy
-            HStack(spacing: 3) {
-                Text("Accuracy")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Color(.secondaryLabelColor))
-                progressDotsWithNumber(value: model.accuracy * 10)
-            }
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .lineLimit(1)
-    }
-    
-    private var descriptionSection: some View {
-        Text(model.description)
-            .font(.system(size: 11))
-            .foregroundColor(Color(.secondaryLabelColor))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 4)
-    }
-    
-    private var actionSection: some View {
-        HStack(spacing: 8) {
-            if isCurrent {
-                Text("Default Model")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(.secondaryLabelColor))
-            } else if isConfiguredState {
-                Button(action: setDefaultAction) {
-                    Text("Set as Default")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            } else {
-                Button(action: {
-                    withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
-                        isExpanded.toggle()
-                    }
-                }) {
-                    HStack(spacing: 4) {
-                        Text("Configure")
-                            .font(.system(size: 12, weight: .medium))
-                        Image(systemName: "gear")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(Color(.controlAccentColor))
-                            .shadow(color: Color(.controlAccentColor).opacity(0.2), radius: 2, x: 0, y: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-            
-            if isConfiguredState {
-                Menu {
-                    Button {
-                        clearAPIKey()
-                    } label: {
-                        Label("Remove API Key", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 14))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 20, height: 20)
-            }
-        }
+    private var tag: InkTag {
+        if isCurrent { return InkTag("Default") }
+        return InkTag(isConfiguredState ? "Configured" : "Setup Required", .outline)
     }
     
     private var configurationSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("API Key Configuration")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(.labelColor))
+        VStack(alignment: .leading, spacing: 10) {
+            Text("API Key Configuration").inkSubheading()
             
             HStack(spacing: 8) {
-                SecureField("Enter your \(model.provider.rawValue) API key", text: $apiKey)
-                    .textFieldStyle(.roundedBorder)
+                InkField("Enter your \(model.provider.rawValue) API key", text: $apiKey, isSecure: true)
                     .disabled(isVerifying)
                 
-                Button(action: verifyAPIKey) {
-                    HStack(spacing: 4) {
-                        if isVerifying {
-                            ProgressView()
-                                .scaleEffect(0.7)
-                                .frame(width: 12, height: 12)
-                        } else {
-                            Image(systemName: verificationStatus == .success ? "checkmark" : "checkmark.shield")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        Text(isVerifying ? "Verifying..." : "Verify")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(verificationStatus == .success ? Color(.systemGreen) : Color(.controlAccentColor))
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(apiKey.isEmpty || isVerifying)
+                InkButton(isVerifying ? "Verifying..." : "Verify", size: .medium, height: 40, action: verifyAPIKey)
+                    .disabled(apiKey.isEmpty || isVerifying)
             }
             
             if verificationStatus == .failure {
-                Text("Invalid API key. Please check your key and try again.")
-                    .font(.caption)
-                    .foregroundColor(Color(.systemRed))
+                verdict("Invalid API key. Please check your key and try again.", icon: .cross)
             } else if verificationStatus == .success {
-                Text("API key verified successfully!")
-                    .font(.caption)
-                    .foregroundColor(Color(.systemGreen))
+                verdict("API key verified successfully!", icon: .tick)
             }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 18)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+    }
+    
+    private func verdict(_ text: String, icon: InkIcon) -> some View {
+        HStack(spacing: 8) {
+            InkSymbol(icon, size: 14, weight: 2.6)
+            Text(text).ink(14, .semibold, line: 20)
         }
     }
     
     private func loadSavedAPIKey() {
-        if let savedKey = UserDefaults.standard.string(forKey: "\(providerKey)APIKey") {
+        if let savedKey = APIKeyStore.shared.key(for: providerKey) {
             apiKey = savedKey
             verificationStatus = .success
         }
@@ -295,7 +150,7 @@ struct CloudModelCardView: View {
                 if isValid {
                     self.verificationStatus = .success
                     // Save the API key
-                    UserDefaults.standard.set(self.apiKey, forKey: "\(self.providerKey)APIKey")
+                    APIKeyStore.shared.set(self.apiKey, for: self.providerKey)
                     self.isConfiguredState = true
                     
                     // Collapse the configuration section after successful verification
@@ -313,7 +168,7 @@ struct CloudModelCardView: View {
     }
     
     private func clearAPIKey() {
-        UserDefaults.standard.removeObject(forKey: "\(providerKey)APIKey")
+        APIKeyStore.shared.remove(providerKey)
         apiKey = ""
         verificationStatus = .none
         isConfiguredState = false

@@ -3,10 +3,9 @@ import SwiftUI
 struct ConfigurationView: View {
     let mode: ConfigurationMode
     let powerModeManager: PowerModeManager
+    let onClose: () -> Void
     @EnvironmentObject var enhancementService: AIEnhancementService
     @EnvironmentObject var aiService: AIService
-    @Environment(\.presentationMode) private var presentationMode
-    @FocusState private var isNameFieldFocused: Bool
     
     // State for configuration
     @State private var configName: String = "New Power Mode"
@@ -37,10 +36,14 @@ struct ConfigurationView: View {
     @State private var useScreenCapture = false
     @State private var isAutoSendEnabled = false
     @State private var isDefault = false
+    @State private var triggerWords: [String] = []
+    @State private var command = ""
+    @State private var pastesCommandOutput = false
     
     // State for prompt editing (similar to EnhancementSettingsView)
     @State private var isEditingPrompt = false
     @State private var selectedPromptForEdit: CustomPrompt?
+    @State private var promptToDelete: CustomPrompt?
 
     private func languageSelectionDisabled() -> Bool {
         guard let selectedModelName = effectiveModelName,
@@ -80,9 +83,10 @@ struct ConfigurationView: View {
         return whisperState.currentTranscriptionModel?.name
     }
     
-    init(mode: ConfigurationMode, powerModeManager: PowerModeManager) {
+    init(mode: ConfigurationMode, powerModeManager: PowerModeManager, onClose: @escaping () -> Void) {
         self.mode = mode
         self.powerModeManager = powerModeManager
+        self.onClose = onClose
         
         // Always fetch the most current configuration data
         switch mode {
@@ -113,528 +117,54 @@ struct ConfigurationView: View {
             _useScreenCapture = State(initialValue: latestConfig.useScreenCapture)
             _isAutoSendEnabled = State(initialValue: latestConfig.isAutoSendEnabled)
             _isDefault = State(initialValue: latestConfig.isDefault)
+            _triggerWords = State(initialValue: latestConfig.triggerWords)
+            _command = State(initialValue: latestConfig.command ?? "")
+            _pastesCommandOutput = State(initialValue: latestConfig.pastesCommandOutput)
             _selectedAIProvider = State(initialValue: latestConfig.selectedAIProvider)
             _selectedAIModel = State(initialValue: latestConfig.selectedAIModel)
         }
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Header with Title and Cancel button
-            HStack {
-                Text(mode.title)
-                    .font(.largeTitle)
-                    .fontWeight(.bold)
-                
-                Spacer()
-                
-                if case .edit(let config) = mode {
-                    Button("Delete") {
-                        powerModeManager.removeConfiguration(with: config.id)
-                        presentationMode.wrappedValue.dismiss()
+        InkPage(width: .infinity) {
+            InkHeader(mode.isAdding ? "Add Power" : "Edit Power", "Mode", art: .bolt)
+        } content: {
+            nameBar
+                .inkBand(vertical: 18)
+            InkRule(2)
+            VStack(alignment: .leading, spacing: 0) {
+                defaultRow
+                triggerGroup
+                transcriptionGroup
+                enhancementGroup
+                InkGroup("Advanced") {
+                    InkRow(
+                        "Auto Send",
+                        note: "Automatically presses the Return/Enter key after pasting text.",
+                        info: InkInfo(title: "Auto Send", message: "Automatically presses the Return/Enter key after pasting text. This is useful for chat applications or forms where it's not necessary to make changes to the transcribed text"),
+                        isOn: $isAutoSendEnabled
+                    )
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Run a command").inkLabel()
+                        InkField("For example: cat >> ~/Desktop/notes.txt", text: $command)
+                        Text("Runs in a shell and gets the transcript as its input, instead of pasting it. Leave this empty to paste as usual.")
+                            .inkNote()
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundColor(.red)
-                    .padding(.trailing, 8)
+                    .padding(.vertical, 12)
+                    if !trimmedCommand.isEmpty {
+                        InkRow("Paste what the command prints", isOn: $pastesCommandOutput)
+                    }
                 }
-                
-                Button("Cancel") {
-                    presentationMode.wrappedValue.dismiss()
-                }
-                .keyboardShortcut(.escape, modifiers: [])
+                InkRule(2)
+                InkButton(mode.isAdding ? "Add New Power Mode" : "Save Changes", icon: mode.isAdding ? .plus : .tick, action: saveConfiguration)
+                    .disabled(!canSave)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.vertical, 20)
             }
-            .padding(.horizontal)
-            .padding(.top)
-            .padding(.bottom, 10)
-            
-            Divider()
-            
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Main Input Section
-                    VStack(spacing: 16) {
-                        HStack(spacing: 16) {
-                            Button(action: {
-                                isShowingEmojiPicker.toggle()
-                            }) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Color.accentColor.opacity(0.15))
-                                        .frame(width: 48, height: 48)
-                                    
-                                    Text(selectedEmoji)
-                                        .font(.system(size: 24))
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .popover(isPresented: $isShowingEmojiPicker, arrowEdge: .bottom) {
-                                EmojiPickerView(
-                                    selectedEmoji: $selectedEmoji,
-                                    isPresented: $isShowingEmojiPicker
-                                )
-                            }
-                            
-                            TextField("Name your power mode", text: $configName)
-                                .font(.system(size: 18, weight: .bold))
-                                .textFieldStyle(.plain)
-                                .foregroundColor(.primary)
-                                .tint(.accentColor)
-                                .focused($isNameFieldFocused)
-                        }
-                        
-                        // Default Power Mode Toggle
-                        HStack {
-                            Toggle("Set as default power mode", isOn: $isDefault)
-                                .font(.system(size: 14))
-                            
-                            InfoTip(
-                                title: "Default Power Mode",
-                                message: "Default power mode is used when no specific app or website matches are found"
-                            )
-                            
-                            Spacer()
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                    .background(CardBackground(isSelected: false))
-                    .padding(.horizontal)
-                    .onAppear {
-                        // Add a small delay to ensure the view is fully loaded
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            isNameFieldFocused = true
-                        }
-                    }
-                    
-                    VStack(spacing: 16) {
-                        SectionHeader(title: "When to Trigger")
-                        
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text("Applications")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                
-                                Spacer()
-                                
-                                Button(action: {
-                                    loadInstalledApps()
-                                    isShowingAppPicker = true
-                                }) {
-                                    Label("Add App", systemImage: "plus.circle.fill")
-                                        .font(.subheadline)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            
-                            if selectedAppConfigs.isEmpty {
-                                HStack {
-                                    Spacer()
-                                    Text("No applications added")
-                                        .foregroundColor(.secondary)
-                                        .font(.subheadline)
-                                    Spacer()
-                                }
-                                .padding()
-                                .background(CardBackground(isSelected: false))
-                            } else {
-                                // Grid of selected apps that wraps to next line
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 50, maximum: 55), spacing: 10)], spacing: 10) {
-                                    ForEach(selectedAppConfigs) { appConfig in
-                                        VStack {
-                                            ZStack(alignment: .topTrailing) {
-                                                // App icon - completely filling the container
-                                                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appConfig.bundleIdentifier) {
-                                                    Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
-                                                        .resizable()
-                                                        .aspectRatio(contentMode: .fill)
-                                                        .frame(width: 50, height: 50)
-                                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                                } else {
-                                                    Image(systemName: "app.fill")
-                                                        .resizable()
-                                                        .aspectRatio(contentMode: .fill)
-                                                        .frame(width: 50, height: 50)
-                                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                                }
-                                                
-                                                // Remove button
-                                                Button(action: {
-                                                    selectedAppConfigs.removeAll(where: { $0.id == appConfig.id })
-                                                }) {
-                                                    Image(systemName: "xmark.circle.fill")
-                                                        .font(.system(size: 14))
-                                                        .foregroundColor(.white)
-                                                        .background(Circle().fill(Color.black.opacity(0.6)))
-                                                }
-                                                .buttonStyle(.plain)
-                                                .offset(x: 6, y: -6)
-                                            }
-                                        }
-                                        .frame(width: 50, height: 50)
-                                        .background(CardBackground(isSelected: false, cornerRadius: 10))
-                                    }
-                                }
-                            }
-                        }
-                        
-                        Divider()
-                        
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Websites")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                
-                            // Add URL Field
-                            HStack {
-                                TextField("Enter website URL (e.g., google.com)", text: $newWebsiteURL)
-                                .textFieldStyle(.roundedBorder)
-                                    .onSubmit {
-                                        addWebsite()
-                                    }
-                                
-                                Button(action: addWebsite) {
-                                    Image(systemName: "plus.circle.fill")
-                                        .foregroundColor(.accentColor)
-                                        .font(.system(size: 18))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(newWebsiteURL.isEmpty)
-                            }
-                            
-                            if websiteConfigs.isEmpty {
-                                HStack {
-                                    Spacer()
-                                    Text("No websites added")
-                                        .foregroundColor(.secondary)
-                                        .font(.subheadline)
-                                    Spacer()
-                                }
-                                .padding()
-                                .background(CardBackground(isSelected: false))
-                            } else {
-                                // Grid of website tags that wraps to next line
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100, maximum: 160), spacing: 10)], spacing: 10) {
-                                    ForEach(websiteConfigs) { urlConfig in
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "globe")
-                                                .font(.system(size: 11))
-                                                .foregroundColor(.accentColor)
-                                            
-                                            Text(urlConfig.url)
-                                                .font(.system(size: 11))
-                                                .lineLimit(1)
-                                            
-                                            Spacer(minLength: 0)
-                                            
-                                            Button(action: {
-                                                websiteConfigs.removeAll(where: { $0.id == urlConfig.id })
-                                            }) {
-                                                Image(systemName: "xmark.circle.fill")
-                                                    .font(.system(size: 9))
-                                                    .foregroundColor(.secondary)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 6)
-                                        .frame(height: 28)
-                                        .background(CardBackground(isSelected: false, cornerRadius: 10))
-                                    }
-                                }
-                                .padding(8)
-                            }
-                        }
-                    }
-                    .padding()
-                    .background(CardBackground(isSelected: false))
-                    .padding(.horizontal)
-                    
-                    VStack(spacing: 16) {
-                        SectionHeader(title: "Transcription")
-                        
-                        if whisperState.usableModels.isEmpty {
-                            Text("No transcription models available. Please connect to a cloud service or download a local model in the AI Models tab.")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .padding()
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .background(CardBackground(isSelected: false))
-                        } else {
-                            let modelBinding = Binding<String?>(
-                                get: {
-                                    selectedTranscriptionModelName ?? whisperState.usableModels.first?.name
-                                },
-                                set: { selectedTranscriptionModelName = $0 }
-                            )
-                            
-                            HStack {
-                                Text("Model")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                
-                                Picker("", selection: modelBinding) {
-                                    ForEach(whisperState.usableModels, id: \.name) { model in
-                                        Text(model.displayName).tag(model.name as String?)
-                                    }
-                                }
-                                .labelsHidden()
-
-                                Spacer()
-                            }
-                        }
-                        
-                        if languageSelectionDisabled() {
-                            HStack {
-                                Text("Language")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                
-                                Text("Autodetected")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                
-                                Spacer()
-                            }
-                        } else if let selectedModel = effectiveModelName,
-                                  let modelInfo = whisperState.allAvailableModels.first(where: { $0.name == selectedModel }),
-                                  modelInfo.isMultilingualModel {
-                            
-                            let languageBinding = Binding<String?>(
-                                get: {
-                                    selectedLanguage ?? UserDefaults.standard.string(forKey: "SelectedLanguage") ?? "auto"
-                                },
-                                set: { selectedLanguage = $0 }
-                            )
-                            
-                            HStack {
-                                Text("Language")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                
-                                Picker("", selection: languageBinding) {
-                                    ForEach(modelInfo.supportedLanguages.sorted(by: { 
-                                        if $0.key == "auto" { return true }
-                                        if $1.key == "auto" { return false }
-                                        return $0.value < $1.value
-                                    }), id: \.key) { key, value in
-                                        Text(value).tag(key as String?)
-                                    }
-                                }
-                                .labelsHidden()
-
-                                Spacer()
-                            }
-                        } else if let selectedModel = effectiveModelName,
-                                  let modelInfo = whisperState.allAvailableModels.first(where: { $0.name == selectedModel }),
-                                  !modelInfo.isMultilingualModel {
-                            
-                            EmptyView()
-                                .onAppear {
-                                    if selectedLanguage == nil {
-                                        selectedLanguage = "en"
-                                    }
-                                }
-                        }
-                    }
-                    .padding()
-                    .background(CardBackground(isSelected: false))
-                    .padding(.horizontal)
-                    
-                    VStack(spacing: 16) {
-                        SectionHeader(title: "AI Enhancement")
-
-                        Toggle("Enable AI Enhancement", isOn: $isAIEnhancementEnabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .onChange(of: isAIEnhancementEnabled) { oldValue, newValue in
-                                if newValue {
-                                    if selectedAIProvider == nil {
-                                        selectedAIProvider = aiService.selectedProvider.rawValue
-                                    }
-                                    if selectedAIModel == nil {
-                                        selectedAIModel = aiService.currentModel
-                                    }
-                                }
-                            }
-
-                        Divider()
-                            
-                            let providerBinding = Binding<AIProvider>(
-                                get: {
-                                    if let providerName = selectedAIProvider,
-                                       let provider = AIProvider(rawValue: providerName) {
-                                        return provider
-                                    }
-                                    return aiService.selectedProvider
-                                },
-                                set: { newValue in
-                                    selectedAIProvider = newValue.rawValue
-                                    aiService.selectedProvider = newValue
-                                    selectedAIModel = nil
-                                }
-                            )
-                            
-                            
-                        
-                        
-                        if isAIEnhancementEnabled {
-                            
-                            HStack {
-                                Text("AI Provider")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                
-                                if aiService.connectedProviders.isEmpty {
-                                    Text("No providers connected")
-                                        .foregroundColor(.secondary)
-                                        .italic()
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                } else {
-                                    Picker("", selection: providerBinding) {
-                                        ForEach(aiService.connectedProviders.filter { $0 != .elevenLabs && $0 != .deepgram }, id: \.self) { provider in
-                                            Text(provider.rawValue).tag(provider)
-                                        }
-                                    }
-                                    .labelsHidden()
-                                    .onChange(of: selectedAIProvider) { oldValue, newValue in
-                                        if let provider = newValue.flatMap({ AIProvider(rawValue: $0) }) {
-                                            selectedAIModel = provider.defaultModel
-                                        }
-                                    }
-                                    Spacer()
-                                }
-                            }
-                            
-                            let providerName = selectedAIProvider ?? aiService.selectedProvider.rawValue
-                            if let provider = AIProvider(rawValue: providerName),
-                               provider != .custom {
-                                
-                                HStack {
-                                    Text("AI Model")
-                                        .font(.subheadline)
-                                        .foregroundColor(.secondary)
-                                    
-                                    if aiService.availableModels.isEmpty {
-                                        Text(provider == .openRouter ? "No models loaded" : "No models available")
-                                            .foregroundColor(.secondary)
-                                            .italic()
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    } else {
-                                        let modelBinding = Binding<String>(
-                                            get: { 
-                                                if let model = selectedAIModel, !model.isEmpty {
-                                                    return model
-                                                }
-                                                return aiService.currentModel
-                                            },
-                                            set: { newModelValue in
-                                                selectedAIModel = newModelValue
-                                                aiService.selectModel(newModelValue)
-                                            }
-                                        )
-                                        
-                                        let models = provider == .openRouter ? aiService.availableModels : (provider == .ollama ? aiService.availableModels : provider.availableModels)
-                                        
-                                        Picker("", selection: modelBinding) {
-                                            ForEach(models, id: \.self) { model in
-                                                Text(model).tag(model)
-                                            }
-                                        }
-                                        .labelsHidden()
-                                        
-                                        if provider == .openRouter {
-                                            Button(action: {
-                                                Task {
-                                                    await aiService.fetchOpenRouterModels()
-                                                }
-                                            }) {
-                                                Image(systemName: "arrow.clockwise")
-                                            }
-                                            .buttonStyle(.borderless)
-                                            .help("Refresh models")
-                                        }
-                                        
-                                        Spacer()
-                                    }
-                                }
-                            }
-                        
-                            
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("Enhancement Prompt")
-                                    .font(.headline)
-                                    .foregroundColor(.primary)
-                                
-                                PromptSelectionGrid(
-                                    prompts: enhancementService.allPrompts,
-                                    selectedPromptId: selectedPromptId,
-                                    onPromptSelected: { prompt in
-                                        selectedPromptId = prompt.id
-                                    },
-                                    onEditPrompt: { prompt in
-                                        selectedPromptForEdit = prompt
-                                    },
-                                    onDeletePrompt: { prompt in
-                                        enhancementService.deletePrompt(prompt)
-                                    },
-                                    onAddNewPrompt: {
-                                        isEditingPrompt = true
-                                    }
-                                )
-                            }
-
-                            Divider()
-                            
-                           
-                            Toggle("Context Awareness", isOn: $useScreenCapture)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                
-                            
-                        }
-                    }
-                    .padding()
-                    .background(CardBackground(isSelected: false))
-                    .padding(.horizontal)
-                    
-                    VStack(spacing: 16) {
-                        SectionHeader(title: "Advanced")
-
-                        HStack {
-                            Toggle("Auto Send", isOn: $isAutoSendEnabled)
-                            
-                            InfoTip(
-                                title: "Auto Send",
-                                message: "Automatically presses the Return/Enter key after pasting text. This is useful for chat applications or forms where its not necessary to to make changes to the transcribed text"
-                            )
-                            
-                            Spacer()
-                        }
-                    }
-                    .padding()
-                    .background(CardBackground(isSelected: false))
-                    .padding(.horizontal)
-                    
-                    HStack {
-                        Spacer()
-                        Button(action: saveConfiguration) {
-                            Text(mode.isAdding ? "Add New Power Mode" : "Save Changes")
-                                .font(.headline)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(canSave ? .green : .green.opacity(0.5))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canSave)
-                    }
-                    .padding(.horizontal)
-                }
-                .padding(.vertical)
-            }
+            .inkBand(vertical: 0)
         }
-        .sheet(isPresented: $isShowingAppPicker) {
+        .inkSheet(isPresented: $isShowingAppPicker) {
             AppPickerSheet(
                 installedApps: filteredApps,
                 selectedAppConfigs: $selectedAppConfigs,
@@ -642,15 +172,31 @@ struct ConfigurationView: View {
                 onDismiss: { isShowingAppPicker = false }
             )
         }
-        .sheet(isPresented: $isEditingPrompt) {
-            PromptEditorView(mode: .add)
+        .inkSheet(isPresented: $isEditingPrompt) {
+            PromptEditorView(mode: .add) { isEditingPrompt = false }
         }
-        .sheet(item: $selectedPromptForEdit) { prompt in
-            PromptEditorView(mode: .edit(prompt))
+        .inkSheet(item: $selectedPromptForEdit) { prompt in
+            PromptEditorView(mode: .edit(prompt)) { selectedPromptForEdit = nil }
         }
+        .inkAlert(
+            "Delete Prompt?",
+            message: "\"\(promptToDelete?.title ?? "")\" will be deleted everywhere, not only in this power mode.",
+            isPresented: Binding(get: { promptToDelete != nil }, set: { if !$0 { promptToDelete = nil } }),
+            actions: [.cancel, InkAlertAction("Delete", .destructive, icon: .trash) { [promptToDelete] in
+                if let promptToDelete { deletePrompt(promptToDelete) }
+            }]
+        )
         .powerModeValidationAlert(errors: validationErrors, isPresented: $showValidationAlert)
-        .navigationTitle("") // Explicitly set an empty title for this view
-        .toolbar(.hidden) // Attempt to hide the navigation bar area
+        .onChange(of: enhancementService.customPrompts.map(\.id)) { old, new in
+            // A prompt made from here is meant for this power mode.
+            if let added = new.first(where: { !old.contains($0) }) { selectedPromptId = added }
+        }
+        .onChange(of: effectiveModelName, initial: true) {
+            // A model that only knows English needs no choice.
+            if let model = effectiveModel, !model.isMultilingualModel, !languageSelectionDisabled(), selectedLanguage == nil {
+                selectedLanguage = "en"
+            }
+        }
         .onAppear {
             // Set AI provider and model for new power modes after environment objects are available
             if case .add = mode {
@@ -667,6 +213,313 @@ struct ConfigurationView: View {
                 selectedPromptId = enhancementService.allPrompts.first?.id
             }
         }
+    }
+    
+    // MARK: - Name and default
+    
+    private var nameBar: some View {
+        HStack(spacing: 14) {
+            Button {
+                isShowingEmojiPicker.toggle()
+            } label: {
+                PowerModeEmoji(selectedEmoji, isOn: true)
+            }
+            .buttonStyle(InkBareStyle())
+            .accessibilityLabel("Emoji \(selectedEmoji)")
+            .help("Choose an emoji")
+            .popover(isPresented: $isShowingEmojiPicker, arrowEdge: .bottom) {
+                EmojiPickerView(
+                    selectedEmoji: $selectedEmoji,
+                    isPresented: $isShowingEmojiPicker
+                )
+            }
+            InkField("Name your power mode", text: $configName, startsFocused: true, isTitle: true)
+                .frame(maxWidth: 330)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                if case .edit(let config) = mode {
+                    InkButton("Delete", icon: .trash, kind: .outlined, size: .medium) {
+                        powerModeManager.removeConfiguration(with: config.id)
+                        onClose()
+                    }
+                }
+                InkButton("Cancel", kind: .outlined, size: .medium, action: onClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+    
+    private var defaultRow: some View {
+        HStack(spacing: 7) {
+            Toggle(isOn: $isDefault) {
+                Text("Set as default power mode").inkLabel()
+            }
+            .toggleStyle(.inkCheckbox)
+            InkInfoButton(info: InkInfo(
+                title: "Default Power Mode",
+                message: "Default power mode is used when no specific app or website matches are found"
+            ))
+        }
+        .frame(height: 56)
+    }
+    
+    // MARK: - When to Trigger
+    
+    private var triggerGroup: some View {
+        InkGroup("When to Trigger") {
+            HStack {
+                Text("Applications").inkLabel()
+                Spacer(minLength: 12)
+                InkButton("Add App", icon: .plus, kind: .outlined, size: .small) {
+                    loadInstalledApps()
+                    isShowingAppPicker = true
+                }
+            }
+            .padding(.top, 1)
+            Group {
+                if selectedAppConfigs.isEmpty {
+                    Text("No applications added").inkNote()
+                } else {
+                    InkFlow(spacing: 12) {
+                        ForEach(selectedAppConfigs) { appConfig in
+                            appTile(appConfig)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 22)
+            
+            Text("Websites").inkLabel()
+            HStack(spacing: 8) {
+                InkField("Enter website URL (e.g., google.com)", text: $newWebsiteURL, onSubmit: addWebsite)
+                InkButton(icon: .plus, name: "Add website", kind: .filled, height: 40, action: addWebsite)
+                    .disabled(newWebsiteURL.isEmpty)
+            }
+            .padding(.top, 8)
+            Group {
+                if websiteConfigs.isEmpty {
+                    Text("No websites added").inkNote()
+                } else {
+                    InkFlow(spacing: 8) {
+                        ForEach(websiteConfigs) { urlConfig in
+                            websiteChip(urlConfig)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 22)
+            
+            Text("Spoken").inkLabel().padding(.bottom, 6)
+            TriggerWordsEditor(triggerWords: $triggerWords, note: "Say one of these first, in any app, to use this power mode for that dictation. Mindmic leaves the words out.")
+        }
+    }
+    
+    private func appTile(_ appConfig: AppConfig) -> some View {
+        VStack(spacing: 5) {
+            PowerModeAppIcon(bundleId: appConfig.bundleIdentifier, size: 40)
+            Text(appConfig.appName)
+                .ink(13, .semibold, line: 16)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(width: 96)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+        .overlay(alignment: .topTrailing) {
+            InkCornerCross(name: "Remove \(appConfig.appName)") {
+                selectedAppConfigs.removeAll(where: { $0.id == appConfig.id })
+            }
+        }
+        .help(appConfig.appName)
+    }
+    
+    private func websiteChip(_ urlConfig: URLConfig) -> some View {
+        HStack(spacing: 8) {
+            InkSymbol(.globe, size: 16)
+            Text(urlConfig.url)
+                .ink(15, .semibold, line: 20)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Button {
+                websiteConfigs.removeAll(where: { $0.id == urlConfig.id })
+            } label: {
+                InkSymbol(.cross, size: 13, weight: 2.6).padding(6)
+            }
+            .buttonStyle(InkBareStyle())
+            .padding(-6)
+            .accessibilityLabel("Remove \(urlConfig.url)")
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+    }
+    
+    // MARK: - Transcription
+    
+    private var effectiveModel: (any TranscriptionModel)? {
+        whisperState.allAvailableModels.first { $0.name == effectiveModelName }
+    }
+    
+    private var transcriptionGroup: some View {
+        InkGroup("Transcription") {
+            if whisperState.usableModels.isEmpty {
+                Text("No transcription models available. Please connect to a cloud service or download a local model in the AI Models tab.")
+                    .inkBody()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 8)
+            } else {
+                // The same model that is saved if nothing is chosen here.
+                let name = effectiveModelName ?? whisperState.usableModels.first?.name
+                InkRow("Model") {
+                    InkPicker(
+                        title: "Model",
+                        value: whisperState.allAvailableModels.first { $0.name == name }?.displayName ?? name ?? "",
+                        selection: Binding(get: { name }, set: { selectedTranscriptionModelName = $0 }),
+                        width: 250,
+                        options: whisperState.usableModels.map { InkOption($0.name, $0.displayName) }
+                    )
+                }
+            }
+            
+            if languageSelectionDisabled() {
+                InkRow("Language") {
+                    Text("Autodetected").ink(16, .semibold, line: 21).foregroundStyle(Ink.soft)
+                }
+            } else if let model = effectiveModel, model.isMultilingualModel {
+                let language = selectedLanguage ?? UserDefaults.standard.string(forKey: "SelectedLanguage") ?? "auto"
+                InkRow("Language") {
+                    InkPicker(
+                        title: "Language",
+                        value: model.supportedLanguages[language] ?? language.uppercased(),
+                        selection: Binding(get: { language }, set: { selectedLanguage = $0 }),
+                        width: 250,
+                        options: LanguageSelectionView.options(model.supportedLanguages)
+                    )
+                }
+            }
+        }
+    }
+    
+    // MARK: - AI Enhancement
+    
+    private var enhancementGroup: some View {
+        InkGroup("AI Enhancement") {
+            InkRow("Enable AI Enhancement", isOn: $isAIEnhancementEnabled)
+                .onChange(of: isAIEnhancementEnabled) { _, newValue in
+                    if newValue {
+                        if selectedAIProvider == nil {
+                            selectedAIProvider = aiService.selectedProvider.rawValue
+                        }
+                        if selectedAIModel == nil {
+                            selectedAIModel = aiService.currentModel
+                        }
+                    }
+                }
+            
+            if isAIEnhancementEnabled {
+                let provider = selectedAIProvider.flatMap(AIProvider.init) ?? aiService.selectedProvider
+                InkRow("AI Provider") {
+                    if aiService.connectedProviders.isEmpty {
+                        Text("No providers connected").inkNote(16)
+                    } else {
+                        InkPicker(
+                            title: "AI Provider",
+                            value: provider.rawValue,
+                            selection: Binding(get: { provider }, set: { newValue in
+                                guard newValue != provider else { return }
+                                selectedAIProvider = newValue.rawValue
+                                aiService.selectedProvider = newValue
+                                selectedAIModel = newValue.defaultModel
+                            }),
+                            width: 250,
+                            options: aiService.connectedProviders.filter { $0 != .elevenLabs && $0 != .deepgram }.map { InkOption($0, $0.rawValue) }
+                        )
+                    }
+                }
+                
+                if provider != .custom, provider != .onDevice {
+                    InkRow("AI Model") {
+                        aiModelControl(provider)
+                    }
+                }
+                
+                InkRow("Enhancement Prompt") {
+                    promptMenu
+                }
+                InkRow("Context Awareness", isOn: $useScreenCapture)
+            }
+        }
+    }
+    
+    @ViewBuilder
+    private func aiModelControl(_ provider: AIProvider) -> some View {
+        if aiService.availableModels.isEmpty {
+            Text(provider == .openRouter ? "No models loaded" : "No models available").inkNote(16)
+        } else {
+            let models = provider == .openRouter || provider == .ollama ? aiService.availableModels : provider.availableModels
+            let model = selectedAIModel.flatMap { $0.isEmpty ? nil : $0 } ?? aiService.currentModel
+            HStack(spacing: 8) {
+                InkPicker(
+                    title: "AI Model",
+                    value: model,
+                    selection: Binding(get: { model }, set: { newValue in
+                        selectedAIModel = newValue
+                        aiService.selectModel(newValue)
+                    }),
+                    width: provider == .openRouter ? 202 : 250,
+                    filters: provider == .openRouter ? [.free] : [],
+                    options: models.map { InkOption($0, $0, mark: provider == .openRouter && aiService.isFreeOpenRouterModel($0) ? InkMenuFilter.free.mark : nil) }
+                )
+                if provider == .openRouter {
+                    InkButton(icon: .redo, name: "Refresh models", height: 40) {
+                        Task {
+                            await aiService.fetchOpenRouterModels()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    private var promptMenu: some View {
+        let selectedPrompt = enhancementService.allPrompts.first { $0.id == selectedPromptId }
+        return InkMenu(title: "Enhancement Prompt", value: selectedPrompt?.title ?? "Choose a prompt", width: 250) {
+            var actions: [InkMenuItem] = []
+            if let selectedPrompt {
+                actions.append(InkMenuItem("Edit \"\(selectedPrompt.title)\"...", icon: .pencil) { selectedPromptForEdit = selectedPrompt })
+                if !selectedPrompt.isPredefined {
+                    actions.append(InkMenuItem("Delete \"\(selectedPrompt.title)\"...", icon: .trash) { promptToDelete = selectedPrompt })
+                }
+            }
+            actions.append(InkMenuItem("Add New Prompt...", icon: .plus) { isEditingPrompt = true })
+            return [
+                .choices(enhancementService.allPrompts.map { InkOption($0.id, $0.title, icon: $0.icon.ink) }, selection: $selectedPromptId),
+                InkMenuSection(nil, actions),
+            ]
+        }
+    }
+    
+    private func deletePrompt(_ prompt: CustomPrompt) {
+        enhancementService.deletePrompt(prompt)
+        if selectedPromptId == prompt.id {
+            selectedPromptId = enhancementService.allPrompts.first?.id
+        }
+    }
+    
+    // MARK: - Saving
+    
+    private var trimmedCommand: String { command.trimmingCharacters(in: .whitespacesAndNewlines) }
+    
+    private func withVoiceAndCommand(_ config: PowerModeConfig) -> PowerModeConfig {
+        var config = config
+        config.triggerWords = triggerWords
+        config.command = trimmedCommand.isEmpty ? nil : trimmedCommand
+        config.pastesCommandOutput = pastesCommandOutput
+        return config
     }
     
     private var canSave: Bool {
@@ -793,7 +646,7 @@ struct ConfigurationView: View {
     private func saveConfiguration() {
         
         
-        let config = getConfigForForm()
+        let config = withVoiceAndCommand(getConfigForForm())
         
         // Only validate when the user explicitly tries to save
         let validator = PowerModeValidator(powerModeManager: powerModeManager)
@@ -803,6 +656,9 @@ struct ConfigurationView: View {
             showValidationAlert = true
             return
         }
+        
+        // Saving it here is the user's word that it may run.
+        if let command = config.command { TranscriptCommand.approve(command) }
         
         // If validation passes, save the configuration
         switch mode {
@@ -817,6 +673,6 @@ struct ConfigurationView: View {
             powerModeManager.setAsDefault(configId: config.id)
         }
         
-        presentationMode.wrappedValue.dismiss()
+        onClose()
     }
 }

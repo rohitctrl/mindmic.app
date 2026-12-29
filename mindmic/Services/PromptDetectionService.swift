@@ -76,7 +76,7 @@ class PromptDetectionService {
         }
     }
     
-	private func stripLeadingTriggerWord(from text: String, triggerWord: String) -> String? {
+	func stripLeadingTriggerWord(from text: String, triggerWord: String) -> String? {
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lowerText = trimmedText.lowercased()
         let lowerTrigger = triggerWord.lowercased()

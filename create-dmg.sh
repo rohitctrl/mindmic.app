@@ -20,7 +20,7 @@ DMG_WINDOW_HEIGHT="400"
 DMG_ICON_SIZE="120"
 DMG_TEXT_SIZE="16"
 DMG_BACKGROUND_COLOR="#ffffff"
-DMG_LICENSE_FILE="LICENSE"  # Optional
+DMG_LICENSE_FILE="LICENSE"
 
 # Colors for output
 RED='\033[0;31m'
@@ -125,36 +125,9 @@ create_dmg_structure() {
     ln -s /Applications "$TEMP_DMG_DIR/Applications"
     log_info "Created Applications symlink"
 
-    # Create license file if it doesn't exist
-    if [ ! -f "$DMG_LICENSE_FILE" ] && [ ! -f "LICENSE" ]; then
-        cat > "$TEMP_DMG_DIR/LICENSE.txt" << EOF
-MindMic Software License Agreement
-
-Copyright (c) 2024 Rohit Kumar
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-EOF
-        log_info "Created license file"
-    elif [ -f "LICENSE" ]; then
-        cp "LICENSE" "$TEMP_DMG_DIR/LICENSE.txt"
-        log_info "Copied existing license file"
-    fi
+    # Every copy has to come with the license
+    cp "$DMG_LICENSE_FILE" "$TEMP_DMG_DIR/LICENSE.txt"
+    log_info "Copied license file"
 
     # Copy DMG installation README
     if [ -f "DMG_INSTALLATION.md" ]; then

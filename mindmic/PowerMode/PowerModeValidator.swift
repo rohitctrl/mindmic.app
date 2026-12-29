@@ -6,6 +6,7 @@ enum PowerModeValidationError: Error, Identifiable {
     case duplicateName(String)
     case duplicateAppTrigger(String, String) // (app name, existing power mode name)
     case duplicateWebsiteTrigger(String, String) // (website, existing power mode name)
+    case duplicateTriggerWord(String, String) // (words, existing power mode name)
     
     var id: String {
         switch self {
@@ -13,6 +14,7 @@ enum PowerModeValidationError: Error, Identifiable {
         case .duplicateName: return "duplicateName"
         case .duplicateAppTrigger: return "duplicateAppTrigger"
         case .duplicateWebsiteTrigger: return "duplicateWebsiteTrigger"
+        case .duplicateTriggerWord: return "duplicateTriggerWord"
         }
     }
     
@@ -26,6 +28,8 @@ enum PowerModeValidationError: Error, Identifiable {
             return "The app '\(appName)' is already configured in the '\(powerModeName)' power mode."
         case .duplicateWebsiteTrigger(let website, let powerModeName):
             return "The website '\(website)' is already configured in the '\(powerModeName)' power mode."
+        case .duplicateTriggerWord(let words, let powerModeName):
+            return "The trigger words '\(words)' already belong to the '\(powerModeName)' power mode."
         }
     }
 }
@@ -87,6 +91,12 @@ struct PowerModeValidator {
             }
         }
         
+        for existing in powerModeManager.configurations where existing.id != config.id {
+            for words in config.triggerWords where existing.triggerWords.contains(where: { $0.caseInsensitiveCompare(words) == .orderedSame }) {
+                errors.append(.duplicateTriggerWord(words, existing.name))
+            }
+        }
+        
         return errors
     }
 }
@@ -96,19 +106,10 @@ extension View {
         errors: [PowerModeValidationError],
         isPresented: Binding<Bool>
     ) -> some View {
-        self.alert(
-            "Cannot Save Power Mode", 
-            isPresented: isPresented,
-            actions: {
-                Button("OK", role: .cancel) {}
-            },
-            message: {
-                if let firstError = errors.first {
-                    Text(firstError.localizedDescription)
-                } else {
-                    Text("Please fix the validation errors before saving.")
-                }
-            }
+        inkAlert(
+            "Cannot Save Power Mode",
+            message: errors.first?.localizedDescription ?? "Please fix the validation errors before saving.",
+            isPresented: isPresented
         )
     }
-} 
+}

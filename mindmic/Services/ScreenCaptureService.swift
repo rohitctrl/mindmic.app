@@ -116,8 +116,6 @@ class ScreenCaptureService: ObservableObject {
             return nil
         }
         
-        logger.notice("📸 Capturing: \(windowInfo.title, privacy: .public) (\(windowInfo.ownerName, privacy: .public))")
-
         var contextText = """
         Active Window: \(windowInfo.title)
         Application: \(windowInfo.ownerName)
@@ -129,8 +127,7 @@ class ScreenCaptureService: ObservableObject {
             
             if let extractedText = extractedText, !extractedText.isEmpty {
                 contextText += "Window Content:\n\(extractedText)"
-                let preview = String(extractedText.prefix(100))
-                logger.notice("📸 Text extracted: \(preview, privacy: .public)\(extractedText.count > 100 ? "..." : "")")
+                logger.notice("📸 Text extracted: \(extractedText.count) characters")
             } else {
                 contextText += "Window Content:\nNo text detected via OCR"
                 logger.notice("📸 No text extracted from window")

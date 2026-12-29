@@ -34,7 +34,8 @@ extension WhisperState {
     
     // MARK: - Mini Recorder Management
     
-    func toggleMiniRecorder() async {
+    /// - Parameter forAssistant: What is said goes to the assistant instead of the app in front. Only counts when a recording starts.
+    func toggleMiniRecorder(forAssistant: Bool = false) async {
         if isMiniRecorderVisible {
             if recordingState == .recording {
                 await toggleRecord()
@@ -42,6 +43,18 @@ extension WhisperState {
                 await cancelRecording()
             }
         } else {
+            // Only before a new recording. One that is running can always be finished.
+            licenseViewModel.refresh()
+            guard licenseViewModel.canUseApp else {
+                NotificationManager.shared.showNotification(
+                    title: "Your trial has ended. Buy a license to keep dictating.",
+                    type: .info,
+                    duration: 8,
+                    action: ("Buy License", { NSWorkspace.shared.open(AppLinks.purchase) })
+                )
+                return
+            }
+            isAskingAssistant = forAssistant
             SoundManager.shared.playStartSound()
 
             await toggleRecord()
@@ -54,6 +67,8 @@ extension WhisperState {
     
     func dismissMiniRecorder() async {
         if recordingState == .busy { return }
+
+        liveTranscriber.stop()
 
         let wasRecording = recordingState == .recording
  
@@ -76,6 +91,8 @@ extension WhisperState {
         
         await MainActor.run {
             isMiniRecorderVisible = false
+            isAskingAssistant = false
+            Assistant.shared.forgetUnlessOpen()
         }
         
         await cleanupModelResources()

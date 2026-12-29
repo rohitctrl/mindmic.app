@@ -6,36 +6,19 @@ struct PowerModeSettingsSection: View {
     @State private var showDisableAlert = false
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles.square.fill.on.square")
-                    .font(.system(size: 20))
-                    .foregroundColor(.accentColor)
-                    .frame(width: 24, height: 24)
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Power Mode")
-                        .font(.headline)
-                    Text("Enable to automatically apply custom configurations based on the app or website you are using.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                
-                Spacer()
-                
-                Toggle("Enable Power Mode", isOn: toggleBinding)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
+        InkGroup("Power Mode") {
+            InkRow(
+                "Enable Power Mode",
+                note: "Enable to automatically apply custom configurations based on the app or website you are using.",
+                isOn: toggleBinding
+            )
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardBackground(isSelected: false, useAccentGradientWhenSelected: true))
-        .alert("Power Mode Still Active", isPresented: $showDisableAlert) {
-            Button("Got it", role: .cancel) { }
-        } message: {
-            Text("Power Mode can't be disabled while any configuration is still enabled. Disable or remove your Power Modes first.")
-        }
+        .inkAlert(
+            "Power Mode Still Active",
+            message: "Power Mode can't be disabled while any configuration is still enabled. Disable or remove your Power Modes first.",
+            isPresented: $showDisableAlert,
+            actions: [InkAlertAction("Got it")]
+        )
     }
     
     private var toggleBinding: Binding<Bool> {

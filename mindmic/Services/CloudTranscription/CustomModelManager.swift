@@ -5,12 +5,15 @@ class CustomModelManager: ObservableObject {
     static let shared = CustomModelManager()
     
     private let logger = Logger(subsystem: "com.rohitk.Mindmic", category: "CustomModelManager")
-    private let userDefaults = UserDefaults.standard
+    private let userDefaults: UserDefaults
+    private let keys: APIKeyStore
     private let customModelsKey = "customCloudModels"
     
     @Published var customModels: [CustomCloudModel] = []
     
-    private init() {
+    init(userDefaults: UserDefaults = .standard, keys: APIKeyStore = .shared) {
+        self.userDefaults = userDefaults
+        self.keys = keys
         loadCustomModels()
     }
     
@@ -25,6 +28,7 @@ class CustomModelManager: ObservableObject {
     func removeCustomModel(withId id: UUID) {
         customModels.removeAll { $0.id == id }
         saveCustomModels()
+        keys.remove(APIKeyStore.account(forCustomModel: id))
         logger.info("Removed custom model with ID: \(id)")
     }
     
@@ -45,14 +49,38 @@ class CustomModelManager: ObservableObject {
         }
         
         do {
-            customModels = try JSONDecoder().decode([CustomCloudModel].self, from: data)
+            let saved = try JSONDecoder().decode([CustomCloudModel].self, from: data)
+            customModels = withKeys(saved)
+            // An older version saved the keys along with the models.
+            if saved.contains(where: { !$0.apiKey.isEmpty }) { saveCustomModels() }
         } catch {
             logger.error("Failed to decode custom models: \(error.localizedDescription)")
             customModels = []
         }
     }
     
+    /// Takes over models from an exported file. Models that are in both keep their key.
+    func replaceAll(with models: [CustomCloudModel]) {
+        let old = customModels
+        customModels = withKeys(models)
+        saveCustomModels()
+        for model in old where !models.contains(where: { $0.id == model.id }) {
+            keys.remove(APIKeyStore.account(forCustomModel: model.id))
+        }
+    }
+
+    /// Fills in the keys of models that come without one, such as those from an exported file.
+    func withKeys(_ models: [CustomCloudModel]) -> [CustomCloudModel] {
+        models.map { model in
+            guard model.apiKey.isEmpty, let key = keys.key(for: APIKeyStore.account(forCustomModel: model.id)) else { return model }
+            return model.with(apiKey: key)
+        }
+    }
+
     func saveCustomModels() {
+        for model in customModels where !model.apiKey.isEmpty {
+            keys.set(model.apiKey, for: APIKeyStore.account(forCustomModel: model.id))
+        }
         do {
             let data = try JSONEncoder().encode(customModels)
             userDefaults.set(data, forKey: customModelsKey)

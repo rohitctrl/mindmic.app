@@ -31,6 +31,9 @@ struct mindmicApp: App {
         // Configure FluidAudio logging subsystem
         AppLogger.defaultSubsystem = "com.rohitk.Mindmic.parakeet"
 
+        // Moves API keys that an older version left in the settings file.
+        _ = APIKeyStore.shared
+
         if UserDefaults.standard.object(forKey: "powerModeUIFlag") == nil {
             let hasEnabledPowerModes = PowerModeManager.shared.configurations.contains { $0.isEnabled }
             UserDefaults.standard.set(hasEnabledPowerModes, forKey: "powerModeUIFlag")
@@ -88,6 +91,7 @@ struct mindmicApp: App {
             hotkeyManager: hotkeyManager
         )
         _menuBarManager = StateObject(wrappedValue: menuBarManager)
+        Assistant.shared.openEnhancement = { menuBarManager.openMainWindowAndNavigate(to: "Enhancement") }
         
         let activeWindowService = ActiveWindowService.shared
         activeWindowService.configure(with: enhancementService)
@@ -128,12 +132,15 @@ struct mindmicApp: App {
                         }
                         
                         // Process any pending open-file request now that the main ContentView is ready.
-                        if let pendingURL = appDelegate.pendingOpenFileURL {
+                        let pendingURLs = appDelegate.pendingOpenFileURLs
+                        if !pendingURLs.isEmpty {
                             NotificationCenter.default.post(name: .navigateToDestination, object: nil, userInfo: ["destination": "Transcribe Audio"])
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                NotificationCenter.default.post(name: .openFileForTranscription, object: nil, userInfo: ["url": pendingURL])
+                                for url in pendingURLs {
+                                    NotificationCenter.default.post(name: .openFileForTranscription, object: nil, userInfo: ["url": url])
+                                }
                             }
-                            appDelegate.pendingOpenFileURL = nil
+                            appDelegate.pendingOpenFileURLs = []
                         }
                     }
                     .background(WindowAccessor { window in
@@ -155,7 +162,7 @@ struct mindmicApp: App {
                     .environmentObject(whisperState)
                     .environmentObject(aiService)
                     .environmentObject(enhancementService)
-                    .frame(minWidth: 880, minHeight: 780)
+                    .frame(minWidth: WindowManager.smallestOnboarding.width, minHeight: WindowManager.smallestOnboarding.height)
                     .background(WindowAccessor { window in
                         // Ensure this is called only once or is idempotent
                         if window.title != "mindmic Onboarding" { // Prevent re-configuration
@@ -165,6 +172,7 @@ struct mindmicApp: App {
             }
         }
         .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 940, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) { }
             
@@ -182,14 +190,8 @@ struct mindmicApp: App {
                 .environmentObject(aiService)
                 .environmentObject(enhancementService)
         } label: {
-            let image: NSImage = {
-                let ratio = $0.size.height / $0.size.width
-                $0.size.height = 37
-                $0.size.width = 37 / ratio
-                return $0
-            }(NSImage(named: "menuBarIcon")!)
-
-            Image(nsImage: image)
+            Image("menuBarIcon")
+                .accessibilityLabel("Mindmic")
         }
         .menuBarExtraStyle(.menu)
         

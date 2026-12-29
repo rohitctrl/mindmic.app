@@ -2,7 +2,6 @@ import Foundation
 
 extension UserDefaults {
     enum Keys {
-        static let aiProviderApiKey = "MindmicAIProviderKey"
         static let licenseKey = "MindmicLicense"
         static let trialStartDate = "MindmicTrialStartDate"
         static let audioInputMode = "audioInputMode"
@@ -13,12 +12,6 @@ extension UserDefaults {
         enum License {
             static let trialStartDate = "MindmicTrialStartDate"
         }
-    }
-    
-    // MARK: - AI Provider API Key
-    var aiProviderApiKey: String? {
-        get { string(forKey: Keys.aiProviderApiKey) }
-        set { setValue(newValue, forKey: Keys.aiProviderApiKey) }
     }
     
     // MARK: - License Key

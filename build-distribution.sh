@@ -137,6 +137,7 @@ create_dmg() {
 
     # Copy app to DMG folder
     cp -R "$BUILD_DIR/$APP_NAME" "$DMG_FOLDER/"
+    cp LICENSE "$DMG_FOLDER/LICENSE.txt"
 
     # Create Applications folder symlink
     ln -s /Applications "$DMG_FOLDER/Applications"

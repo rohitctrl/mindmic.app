@@ -42,7 +42,7 @@ class DeepgramTranscriptionService {
     }
     
     private func getAPIConfig(for model: any TranscriptionModel) throws -> APIConfig {
-        guard let apiKey = UserDefaults.standard.string(forKey: "DeepgramAPIKey"), !apiKey.isEmpty else {
+        guard let apiKey = APIKeyStore.shared.key(for: "Deepgram"), !apiKey.isEmpty else {
             throw CloudTranscriptionError.missingAPIKey
         }
         

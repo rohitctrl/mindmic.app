@@ -34,6 +34,12 @@ class WordReplacementManager: ObservableObject {
         self.isEnabled = UserDefaults.standard.bool(forKey: "IsWordReplacementEnabled")
     }
     
+    /// Words can also be added while the page is open.
+    func reload() {
+        replacements = UserDefaults.standard.dictionary(forKey: "wordReplacements") as? [String: String] ?? [:]
+        isEnabled = UserDefaults.standard.bool(forKey: "IsWordReplacementEnabled")
+    }
+    
     func addReplacement(original: String, replacement: String) {
         // Preserve comma-separated originals as a single entry
         let trimmed = original.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,117 +102,77 @@ struct WordReplacementView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             // Info Section with Toggle
-            GroupBox {
-                HStack {
-                    Label {
-                        Text("Define word replacements to automatically replace specific words or phrases")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(alignment: .leading)
-                    } icon: {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundColor(.blue)
-                    }
-                    
-                    Spacer()
-                    
+            HStack(spacing: 24) {
+                Text("Define word replacements to automatically replace specific words or phrases")
+                    .inkBody()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 480, alignment: .leading)
+                
+                Spacer(minLength: 0)
+                
+                HStack(spacing: 10) {
+                    Text("Enable").inkLabel().accessibilityHidden(true)
                     Toggle("Enable", isOn: $manager.isEnabled)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .help("Enable automatic word replacement after transcription")
+                        .toggleStyle(.ink)
                 }
+                .help("Enable automatic word replacement after transcription")
             }
             
-            VStack(spacing: 0) {
-                HStack(spacing: 16) {
-                    Button(action: { toggleSort(for: .original) }) {
-                        HStack(spacing: 4) {
-                            Text("Original")
-                                .font(.headline)
-                            
-                            if sortMode == .originalAsc || sortMode == .originalDesc {
-                                Image(systemName: sortMode == .originalAsc ? "chevron.up" : "chevron.down")
-                                    .font(.caption)
-                                    .foregroundColor(.accentColor)
-                            }
+            if manager.replacements.isEmpty {
+                EmptyStateView(showAddModal: $showAddReplacementModal)
+            } else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        sortButton("Original", column: .original, isActive: sortMode == .originalAsc || sortMode == .originalDesc, isAscending: sortMode == .originalAsc)
+                            .frame(width: ReplacementRow.originalWidth, alignment: .leading)
+                        InkSymbol(.right, size: 16)
+                            .frame(width: ReplacementRow.arrowWidth, alignment: .leading)
+                        sortButton("Replacement", column: .replacement, isActive: sortMode == .replacementAsc || sortMode == .replacementDesc, isAscending: sortMode == .replacementAsc)
+                        Spacer(minLength: 12)
+                        InkButton(icon: .plus, name: "Add Replacement", kind: .filled, size: .small) {
+                            showAddReplacementModal = true
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .frame(height: 42)
+                    InkRule(2)
                     
-                    Image(systemName: "arrow.right")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 12))
-                        .frame(width: 20)
-                    
-                    Button(action: { toggleSort(for: .replacement) }) {
-                        HStack(spacing: 4) {
-                            Text("Replacement")
-                                .font(.headline)
-                            
-                            if sortMode == .replacementAsc || sortMode == .replacementDesc {
-                                Image(systemName: sortMode == .replacementAsc ? "chevron.up" : "chevron.down")
-                                    .font(.caption)
-                                    .foregroundColor(.accentColor)
-                            }
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(sortedReplacements.enumerated()), id: \.offset) { index, pair in
+                            ReplacementRow(
+                                original: pair.key,
+                                replacement: pair.value,
+                                onDelete: { manager.removeReplacement(original: pair.key) },
+                                onEdit: { editingOriginal = pair.key }
+                            )
+                            InkRule.row
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    
-                    HStack(spacing: 8) {
-                        Button(action: { showAddReplacementModal = true }) {
-                            Image(systemName: "plus")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    .frame(width: 60)
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color(.controlBackgroundColor))
-                
-                Divider()
-                
-                // Content
-                if manager.replacements.isEmpty {
-                    EmptyStateView(showAddModal: $showAddReplacementModal)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(sortedReplacements.enumerated()), id: \.offset) { index, pair in
-                                ReplacementRow(
-                                    original: pair.key,
-                                    replacement: pair.value,
-                                    onDelete: { manager.removeReplacement(original: pair.key) },
-                                    onEdit: { editingOriginal = pair.key }
-                                )
-                                
-                                if index != sortedReplacements.count - 1 {
-                                    Divider()
-                                        .padding(.leading, 32)
-                                }
-                            }
-                        }
-                        .background(Color(.controlBackgroundColor))
                     }
                 }
             }
         }
-        .padding()
-        .sheet(isPresented: $showAddReplacementModal) {
-            AddReplacementSheet(manager: manager)
+        .onReceive(NotificationCenter.default.publisher(for: .dictionaryDidChange)) { _ in manager.reload() }
+        .inkSheet(isPresented: $showAddReplacementModal) {
+            AddReplacementSheet(manager: manager) { showAddReplacementModal = false }
         }
         // Edit existing replacement
-        .sheet(item: $editingOriginal) { original in
-            EditReplacementSheet(manager: manager, originalKey: original)
+        .inkSheet(item: $editingOriginal) { original in
+            EditReplacementSheet(manager: manager, originalKey: original) { editingOriginal = nil }
         }
-        
+    }
+    
+    private func sortButton(_ title: String, column: SortColumn, isActive: Bool, isAscending: Bool) -> some View {
+        Button { toggleSort(for: column) } label: {
+            HStack(spacing: 6) {
+                Text(title).ink(15, .bold, line: 21)
+                if isActive { InkSymbol(isAscending ? .up : .down, size: 14, weight: 2.4) }
+            }
+            .frame(height: 42)
+        }
+        .buttonStyle(InkBareStyle())
+        .accessibilityLabel("Sort by \(title.lowercased())")
+        .accessibilityValue(isActive ? (isAscending ? "ascending" : "descending") : "")
     }
 }
 
@@ -214,195 +180,81 @@ struct EmptyStateView: View {
     @Binding var showAddModal: Bool
     
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "text.word.spacing")
-                .font(.system(size: 32))
-                .foregroundColor(.secondary)
-            
-            Text("No Replacements")
-                .font(.headline)
-            
-            Text("Add word replacements to automatically replace text.")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 250)
-            
-            Button("Add Replacement") {
+        InkEmpty(
+            "No", "Replacements",
+            message: "Add word replacements to automatically replace text.",
+            size: 44,
+            height: 270,
+            glow: .glow(fromRight: 104, fromBottom: 56, reach: 250, spacing: 12)
+        ) {
+            InkButton("Add Replacement", icon: .plus) {
                 showAddModal = true
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-            .padding(.top, 8)
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct AddReplacementSheet: View {
     @ObservedObject var manager: WordReplacementManager
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @State private var originalWord = ""
     @State private var replacementWord = ""
     
     var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Button("Cancel", role: .cancel) {
-                    dismiss()
-                }
-                .buttonStyle(.borderless)
-                .keyboardShortcut(.escape, modifiers: [])
-                
-                Spacer()
-                
-                Text("Add Word Replacement")
-                    .font(.headline)
-                
-                Spacer()
-                
-                Button("Add") {
-                    addReplacement()
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+        InkSheet("Add Word Replacement", titleSize: 26, width: 580) {
+            InkButton("Cancel", kind: .outlined, size: .medium, action: onClose)
+            InkButton("Add", size: .medium, action: addReplacement)
                 .disabled(originalWord.isEmpty || replacementWord.isEmpty)
-                .keyboardShortcut(.return, modifiers: [])
+                .keyboardShortcut(.defaultAction)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                // Description
+                Text("Define a word or phrase to be automatically replaced.")
+                    .inkBody()
+                    .padding(.bottom, 18)
+                
+                ReplacementFields(
+                    originalWord: $originalWord,
+                    replacementWord: $replacementWord,
+                    hint: "Separate multiple originals with commas, e.g. Mind mic, Mindmike, Mine mic"
+                )
+                
+                // Example Section
+                Text("Examples")
+                    .inkSubheading()
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 22)
+                    .padding(.bottom, 6)
+                // Single original -> replacement
+                example("my website link", "https://www.mindmic.xyz")
+                // Comma-separated originals -> single replacement
+                example("Mind mic, Mindmike, Mine mic", "Mindmic")
             }
-            .padding(.horizontal)
-            .padding(.vertical, 12)
-            .background(CardBackground(isSelected: false))
-            
-            Divider()
-            
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Description
-                    Text("Define a word or phrase to be automatically replaced.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                    
-                    // Form Content
-                    VStack(spacing: 16) {
-                        // Original Text Section
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Original Text")
-                                    .font(.headline)
-                                    .foregroundColor(.primary)
-                                
-                                Text("Required")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            
-                            TextField("Enter word or phrase to replace (use commas for multiple)", text: $originalWord)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.body)
-                            Text("Separate multiple originals with commas, e.g. Voicing, Voice ink, Voiceing")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.horizontal)
-                        
-                        // Replacement Text Section
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Replacement Text")
-                                    .font(.headline)
-                                    .foregroundColor(.primary)
-                                
-                                Text("Required")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            
-                            TextEditor(text: $replacementWord)
-                                .font(.body)
-                                .frame(height: 100)
-                                .padding(8)
-                                .background(Color(.textBackgroundColor))
-                                .cornerRadius(6)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .stroke(Color(.separatorColor), lineWidth: 1)
-                                )
-                        }
-                        .padding(.horizontal)
-                    }
-                    
-                    // Example Section
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Examples")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                        
-                        // Single original -> replacement
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Original:")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Text("my website link")
-                                    .font(.callout)
-                            }
-                            
-                            Image(systemName: "arrow.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Replacement:")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Text("https://www.mindmic.xyz")
-                                    .font(.callout)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color(.textBackgroundColor))
-                        .cornerRadius(8)
-
-                        // Comma-separated originals -> single replacement
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Original:")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Text("Voicing, Voice ink, Voiceing")
-                                    .font(.callout)
-                            }
-                            
-                            Image(systemName: "arrow.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Replacement:")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Text("Mindmic")
-                                    .font(.callout)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color(.textBackgroundColor))
-                        .cornerRadius(8)
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 8)
-                }
-                .padding(.vertical)
-            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 14)
         }
-        .frame(width: 460, height: 520)
+    }
+    
+    private func example(_ original: String, _ replacement: String) -> some View {
+        VStack(spacing: 0) {
+            InkRule.row
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Original:").ink(13, .semibold, line: 18).inkSoft()
+                    Text(original).inkBody()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                InkSymbol(.right, size: 18)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Replacement:").ink(13, .semibold, line: 18).inkSoft()
+                    Text(replacement).ink(15, .bold, line: 21)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 11)
+        }
+        .accessibilityElement(children: .combine)
     }
     
     private func addReplacement() {
@@ -417,72 +269,79 @@ struct AddReplacementSheet: View {
         guard !tokens.isEmpty && !replacement.isEmpty else { return }
         
         manager.addReplacement(original: original, replacement: replacement)
-        dismiss()
+        onClose()
+    }
+}
+
+/// The two fields that adding and editing have in common.
+struct ReplacementFields: View {
+    @Binding var originalWord: String
+    @Binding var replacementWord: String
+    var hint: String?
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Original Text Section
+            label("Original Text")
+            InkField("Enter word or phrase to replace (use commas for multiple)", text: $originalWord)
+            if let hint {
+                Text(hint).inkNote().padding(.top, 6)
+            }
+            
+            // Replacement Text Section
+            label("Replacement Text")
+                .padding(.top, 18)
+            InkEditor(name: "Replacement Text", text: $replacementWord, size: 15)
+                .frame(height: 104)
+        }
+    }
+    
+    private func label(_ title: String) -> some View {
+        HStack {
+            Text(title).ink(14, .semibold, line: 18)
+            Spacer()
+            Text("Required").ink(13, .semibold, line: 18).inkSoft()
+        }
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 
 struct ReplacementRow: View {
+    static let originalWidth: CGFloat = 270
+    static let arrowWidth: CGFloat = 44
     let original: String
     let replacement: String
     let onDelete: () -> Void
     let onEdit: () -> Void
     
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 0) {
             // Original Text Container
-            HStack {
-                Text(original)
-                    .font(.body)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(.textBackgroundColor))
-                    .cornerRadius(6)
-            }
-            .frame(maxWidth: .infinity)
+            Text(original)
+                .ink(16, line: 21)
+                .inkSoft()
+                .lineLimit(2)
+                .padding(.trailing, 12)
+                .frame(width: Self.originalWidth, alignment: .leading)
             
             // Arrow
-            Image(systemName: "arrow.right")
-                .foregroundColor(.secondary)
-                .font(.system(size: 12))
+            InkSymbol(.right, size: 16)
+                .frame(width: Self.arrowWidth, alignment: .leading)
             
             // Replacement Text Container
-            HStack {
-                Text(replacement)
-                    .font(.body)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(.textBackgroundColor))
-                    .cornerRadius(6)
-            }
-            .frame(maxWidth: .infinity)
+            Text(replacement)
+                .ink(16, .bold, tracking: -0.01, line: 21)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             
-            // Edit Button
-            Button(action: onEdit) {
-                Image(systemName: "pencil.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundColor(.accentColor)
-                    .font(.system(size: 16))
+            HStack(spacing: 6) {
+                InkButton(icon: .pencil, name: "Edit replacement", size: .small, action: onEdit)
+                InkButton(icon: .cross, name: "Remove replacement", size: .small, action: onDelete)
             }
-            .buttonStyle(.borderless)
-            .help("Edit replacement")
-            
-            // Delete Button
-            Button(action: onDelete) {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.red)
-                    .font(.system(size: 16))
-            }
-            .buttonStyle(.borderless)
-            .help("Remove replacement")
+            .padding(.leading, 12)
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-        .background(Color(.controlBackgroundColor))
+        .padding(.vertical, 5)
+        .frame(minHeight: 53)
     }
-} 
+}

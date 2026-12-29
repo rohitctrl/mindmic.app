@@ -31,93 +31,90 @@ struct ModelManagementView: View {
     @State private var deleteActionClosure: () -> Void = {}
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                defaultModelSection
-                languageSelectionSection
-                availableModelsSection
+        InkPage {
+            InkHeader("AI Models", art: .load)
+            currentModelSection
+        } content: {
+            availableModelsSection
+                .padding(.horizontal, 36)
+                .padding(.bottom, 32)
+        }
+        .inkAlert(
+            alertTitle,
+            message: alertMessage,
+            isPresented: $isShowingDeleteAlert,
+            actions: [.cancel, InkAlertAction("Delete", .destructive, icon: .trash, action: deleteActionClosure)]
+        )
+    }
+    
+    /// The model in use and its language, side by side.
+    private var currentModelSection: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Default Model").inkCaption()
+                    InkTitle.fitting(whisperState.currentTranscriptionModel?.displayName ?? "No model selected", width: 256, sizes: [36, 30, 26, 22], limit: 2)
+                }
+                .accessibilityElement(children: .combine)
+                .padding(.leading, 36)
+                .frame(width: 314, alignment: .leading)
+                
+                LanguageSelectionView(whisperState: whisperState, displayMode: .full, whisperPrompt: whisperPrompt)
+                    .padding(.leading, 22)
+                    .padding(.trailing, 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(40)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+            .frame(minHeight: 114, alignment: .top)
+            .overlay(alignment: .topLeading) {
+                Rectangle().fill(Ink.ink).frame(width: 2).padding(.leading, 312)
+            }
+            InkRule(2)
         }
-        .frame(minWidth: 600, minHeight: 500)
-        .background(Color(NSColor.controlBackgroundColor))
-        .alert(isPresented: $isShowingDeleteAlert) {
-            Alert(
-                title: Text(alertTitle),
-                message: Text(alertMessage),
-                primaryButton: .destructive(Text("Delete"), action: deleteActionClosure),
-                secondaryButton: .cancel()
-            )
-        }
-    }
-    
-    private var defaultModelSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Default Model")
-                .font(.headline)
-                .foregroundColor(.secondary)
-            Text(whisperState.currentTranscriptionModel?.displayName ?? "No model selected")
-                .font(.title2)
-                .fontWeight(.bold)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardBackground(isSelected: false))
-        .cornerRadius(10)
-    }
-    
-    private var languageSelectionSection: some View {
-        LanguageSelectionView(whisperState: whisperState, displayMode: .full, whisperPrompt: whisperPrompt)
     }
     
     private var availableModelsSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                // Modern compact pill switcher
-                HStack(spacing: 12) {
-                    ForEach(ModelFilter.allCases, id: \.self) { filter in
-                        Button(action: {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                selectedFilter = filter
-                                isShowingSettings = false
-                            }
-                        }) {
-                            Text(filter.rawValue)
-                                .font(.system(size: 14, weight: selectedFilter == filter ? .semibold : .medium))
-                                .foregroundColor(selectedFilter == filter ? .primary : .primary.opacity(0.7))
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(
-                                    CardBackground(isSelected: selectedFilter == filter, cornerRadius: 22)
-                                )
+                InkTabs(
+                    options: ModelFilter.allCases.map { ($0 as ModelFilter?, $0.rawValue) },
+                    selection: Binding(
+                        get: { isShowingSettings ? nil : selectedFilter },
+                        set: { filter in
+                            selectedFilter = filter ?? selectedFilter
+                            isShowingSettings = false
                         }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                }
+                    )
+                )
                 
                 Spacer()
                 
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isShowingSettings.toggle()
-                    }
-                }) {
-                    Image(systemName: "gear")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(isShowingSettings ? .accentColor : .primary.opacity(0.7))
-                        .padding(12)
-                        .background(
-                            CardBackground(isSelected: isShowingSettings, cornerRadius: 22)
-                        )
+                InkButton(icon: .sliders, name: "Model settings", kind: isShowingSettings ? .filled : .outlined) {
+                    isShowingSettings.toggle()
                 }
-                .buttonStyle(PlainButtonStyle())
+                .accessibilityAddTraits(isShowingSettings ? .isSelected : [])
             }
-            .padding(.bottom, 12)
+            .padding(.top, 18)
+            .padding(.bottom, 14)
             
             if isShowingSettings {
                 ModelSettingsView(whisperPrompt: whisperPrompt)
             } else {
-                VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if selectedFilter == .custom {
+                        AddCustomModelCardView(
+                            customModelManager: customModelManager,
+                            editingModel: customModelToEdit,
+                            onCancel: { customModelToEdit = nil }
+                        ) {
+                            // Refresh the models when a new custom model is added
+                            whisperState.refreshAllAvailableModels()
+                            customModelToEdit = nil // Clear editing state
+                        }
+                        .padding(.bottom, 22)
+                    }
+                    
                     ForEach(filteredModels, id: \.id) { model in
                         let isWarming = (model as? LocalModel).map { localModel in
                             warmupCoordinator.isWarming(modelNamed: localModel.name)
@@ -167,56 +164,46 @@ struct ModelManagementView: View {
                         )
                     }
                     
-                    // Import button as a card at the end of the Local list
+                    // Import button at the end of the Local list
                     if selectedFilter == .local {
-                        HStack(spacing: 8) {
-                            Button(action: { presentImportPanel() }) {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "square.and.arrow.down")
-                                    Text("Import Local Model…")
-                                        .font(.system(size: 12, weight: .semibold))
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(16)
-                                .background(CardBackground(isSelected: false))
-                                .cornerRadius(10)
-                            }
-                            .buttonStyle(.plain)
-
-                            InfoTip(
-                                title: "Import local Whisper models",
-                                message: "Add a custom fine-tuned whisper model to use with Mindmic. Select the downloaded .bin file.",
-                                learnMoreURL: "https://tryMindmic.com/docs/custom-local-whisper-models"
-                            )
-                            .help("Read more about custom local models")
-                        }
-                    }
-                    
-                    if selectedFilter == .custom {
-                        // Add Custom Model Card at the bottom
-                        AddCustomModelCardView(
-                            customModelManager: customModelManager,
-                            editingModel: customModelToEdit
-                        ) {
-                            // Refresh the models when a new custom model is added
-                            whisperState.refreshAllAvailableModels()
-                            customModelToEdit = nil // Clear editing state
-                        }
+                        importButton
+                            .padding(.top, 18)
                     }
                 }
             }
         }
-        .padding()
+    }
+    
+    private var importButton: some View {
+        // The "i" is a button of its own, so it lies on top, in the gap after the text
+        let label = HStack(spacing: 12) {
+            InkSymbol(.save)
+            Text("Import Local Model…")
+            Color.clear.frame(width: 17, height: 17)
+        }
+        return Button(action: presentImportPanel) { label }
+            .buttonStyle(InkButtonStyle(kind: .outlined, height: 64, fillsWidth: true))
+            .overlay {
+                label
+                    .font(InkFont.font(16, .bold))
+                    .hidden()
+                    .overlay(alignment: .trailing) {
+                        InkInfoButton(info: InkInfo(
+                            title: "Import local Whisper models",
+                            message: "Add a custom fine-tuned whisper model to use with Mindmic. Select the downloaded .bin file."
+                        ), size: 17)
+                    }
+            }
     }
 
     private var filteredModels: [any TranscriptionModel] {
         switch selectedFilter {
         case .recommended:
             return whisperState.allAvailableModels.filter {
-                let recommendedNames = ["ggml-base.en", "ggml-large-v3-turbo-q5_0", "ggml-large-v3-turbo", "whisper-large-v3-turbo"]
+                let recommendedNames = ["parakeet-tdt-0.6b-v3", "ggml-base.en", "ggml-large-v3-turbo-q5_0", "ggml-large-v3-turbo", "whisper-large-v3-turbo"]
                 return recommendedNames.contains($0.name)
             }.sorted { model1, model2 in
-                let recommendedOrder = ["ggml-base.en", "ggml-large-v3-turbo-q5_0", "ggml-large-v3-turbo", "whisper-large-v3-turbo"]
+                let recommendedOrder = ["parakeet-tdt-0.6b-v3", "ggml-base.en", "ggml-large-v3-turbo-q5_0", "ggml-large-v3-turbo", "whisper-large-v3-turbo"]
                 let index1 = recommendedOrder.firstIndex(of: model1.name) ?? Int.max
                 let index2 = recommendedOrder.firstIndex(of: model2.name) ?? Int.max
                 return index1 < index2

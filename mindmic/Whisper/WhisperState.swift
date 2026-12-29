@@ -27,6 +27,8 @@ class WhisperState: NSObject, ObservableObject {
     @Published var clipboardMessage = ""
     @Published var miniRecorderError: String?
     @Published var shouldCancelRecording = false
+    /// The recording is a question for the assistant.
+    @Published var isAskingAssistant = false
 
 
     @Published var recorderType: String = UserDefaults.standard.string(forKey: "RecorderType") ?? "mini" {
@@ -60,6 +62,7 @@ class WhisperState: NSObject, ObservableObject {
     private lazy var cloudTranscriptionService = CloudTranscriptionService()
     private lazy var nativeAppleTranscriptionService = NativeAppleTranscriptionService()
     internal lazy var parakeetTranscriptionService = ParakeetTranscriptionService()
+    let liveTranscriber = LiveTranscriber()
     
     private var modelUrl: URL? {
         let possibleURLs = [
@@ -131,6 +134,7 @@ class WhisperState: NSObject, ObservableObject {
     
     func toggleRecord() async {
         if recordingState == .recording {
+            liveTranscriber.stop()
             await recorder.stopRecording()
             if let recordedFile {
                 if !shouldCancelRecording {
@@ -161,6 +165,7 @@ class WhisperState: NSObject, ObservableObject {
                 }
             }
         } else {
+            CorrectionWatcher.shared.stop()
             guard currentTranscriptionModel != nil else {
                 await MainActor.run {
                     NotificationManager.shared.showNotification(
@@ -200,9 +205,14 @@ class WhisperState: NSObject, ObservableObject {
                                 }
                             } else if let parakeetModel = self.currentTranscriptionModel as? ParakeetModel {
                                 try? await self.parakeetTranscriptionService.loadModel(for: parakeetModel)
+                                if self.recordingState == .recording, self.recordedFile == permanentURL {
+                                    let service = self.parakeetTranscriptionService
+                                    self.liveTranscriber.start(url: permanentURL) { try await service.words(in: $0) }
+                                }
                             }
         
                             if let enhancementService = self.enhancementService {
+                                enhancementService.prepare()
                                 enhancementService.captureClipboardContext()
                                 await enhancementService.captureScreenContext()
                             }
@@ -273,6 +283,16 @@ class WhisperState: NSObject, ObservableObject {
         
         var finalPastedText: String?
         var promptDetectionResult: PromptDetectionService.PromptDetectionResult?
+        let isQuestion = isAskingAssistant
+        // A question is not changed, pasted or handed to a command.
+        var powerMode = isQuestion ? nil : PowerModeManager.shared.currentActiveConfiguration
+        // Settings to go back to after a power mode that was asked for by voice.
+        var stateBeforeVoice: ApplicationState?
+        defer {
+            if let stateBeforeVoice {
+                Task { await PowerModeSessionManager.shared.restore(stateBeforeVoice) }
+            }
+        }
 
         do {
             guard let model = currentTranscriptionModel else {
@@ -296,11 +316,6 @@ class WhisperState: NSObject, ObservableObject {
             text = TranscriptionOutputFilter.filter(text)
             let transcriptionDuration = Date().timeIntervalSince(transcriptionStart)
 
-            let powerModeManager = PowerModeManager.shared
-            let activePowerModeConfig = powerModeManager.currentActiveConfiguration
-            let powerModeName = (activePowerModeConfig?.isEnabled == true) ? activePowerModeConfig?.name : nil
-            let powerModeEmoji = (activePowerModeConfig?.isEnabled == true) ? activePowerModeConfig?.emoji : nil
-
             if await checkCancellationAndCleanup() { return }
 
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -316,21 +331,28 @@ class WhisperState: NSObject, ObservableObject {
             let audioAsset = AVURLAsset(url: url)
             let actualDuration = (try? CMTimeGetSeconds(await audioAsset.load(.duration))) ?? 0.0
             
-            transcription.text = text
+            let spoken = isQuestion ? nil : PowerModeManager.spokenMatch(in: text, among: PowerModeManager.shared.configurations)
+            // With nothing after the trigger words, History shows the words themselves.
+            transcription.text = spoken.map { $0.text.isEmpty ? text : $0.text } ?? text
+            if let spoken {
+                text = spoken.text
+                powerMode = spoken.config
+                stateBeforeVoice = await PowerModeSessionManager.shared.applyOnce(spoken.config)
+            }
             transcription.duration = actualDuration
             transcription.transcriptionModelName = model.displayName
             transcription.transcriptionDuration = transcriptionDuration
-            transcription.powerModeName = powerModeName
-            transcription.powerModeEmoji = powerModeEmoji
+            transcription.powerModeName = powerMode?.isEnabled == true ? powerMode?.name : nil
+            transcription.powerModeEmoji = powerMode?.isEnabled == true ? powerMode?.emoji : nil
             finalPastedText = text
             
-            if let enhancementService = enhancementService, enhancementService.isConfigured {
+            if !isQuestion, let enhancementService = enhancementService, enhancementService.isConfigured {
                 let detectionResult = await promptDetectionService.analyzeText(text, with: enhancementService)
                 promptDetectionResult = detectionResult
                 await promptDetectionService.applyDetectionResult(detectionResult, to: enhancementService)
             }
 
-            if let enhancementService = enhancementService,
+            if !isQuestion, !text.isEmpty, let enhancementService = enhancementService,
                enhancementService.isEnhancementEnabled,
                enhancementService.isConfigured {
                 if await checkCancellationAndCleanup() { return }
@@ -365,6 +387,7 @@ class WhisperState: NSObject, ObservableObject {
             transcription.transcriptionStatus = TranscriptionStatus.failed.rawValue
         }
 
+        let entryID = transcription.id
         // --- Finalize and save ---
         try? modelContext.save()
         
@@ -374,27 +397,45 @@ class WhisperState: NSObject, ObservableObject {
 
         if await checkCancellationAndCleanup() { return }
 
-        if var textToPaste = finalPastedText, transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue {
-            if case .trialExpired = licenseViewModel.licenseState {
-                textToPaste = """
-                    Your trial has expired. Upgrade to Mindmic Pro at www.mindmic.xyz
-                    \n\(textToPaste)
-                    """
+        if isQuestion {
+            if transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue, let words = finalPastedText, !words.isEmpty {
+                Assistant.shared.ask(words, entry: entryID, self)
+            } else {
+                NotificationManager.shared.showNotification(title: "Your question was not understood. Please try again.", type: .error)
             }
+            finalPastedText = nil
+        }
 
+        if let command = powerMode?.command, powerMode?.isEnabled == true, let words = finalPastedText,
+           transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue {
+            do {
+                let output = try await TranscriptCommand(command: command).run(with: words)
+                let pastes = powerMode?.pastesCommandOutput == true && !output.isEmpty
+                finalPastedText = pastes ? output : nil
+                if !pastes {
+                    NotificationManager.shared.showNotification(title: "\(powerMode?.name ?? "Command"): done", type: .success, duration: 3)
+                }
+            } catch {
+                finalPastedText = nil
+                NotificationManager.shared.showNotification(title: "\(error.localizedDescription) Your words are in History.", type: .error, duration: 8)
+            }
+            if await checkCancellationAndCleanup() { return }
+        }
+
+        if var textToPaste = finalPastedText, !textToPaste.isEmpty, transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue {
             let shouldAddSpace = UserDefaults.standard.object(forKey: "AppendTrailingSpace") as? Bool ?? true
             if shouldAddSpace {
                 textToPaste += " "
             }
 
+            let isAutoSendEnabled = powerMode?.isAutoSendEnabled ?? false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                CursorPaster.pasteAtCursor(textToPaste)
-
-                let powerMode = PowerModeManager.shared
-                if let activeConfig = powerMode.currentActiveConfiguration, activeConfig.isAutoSendEnabled {
-                    // Slight delay to ensure the paste operation completes
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let textToPaste = SentenceFit.fit(textToPaste)
+                CursorPaster.pasteAtCursor(textToPaste) {
+                    if isAutoSendEnabled {
                         CursorPaster.pressEnter()
+                    } else {
+                        CorrectionWatcher.shared.watch(textToPaste)
                     }
                 }
             }

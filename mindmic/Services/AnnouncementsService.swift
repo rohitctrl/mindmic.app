@@ -9,9 +9,6 @@ final class AnnouncementsService {
 
     // MARK: - Configuration
 
-    // Hosted via GitHub Pages for this repo
-    private let announcementsURL = URL(string: "https://beingpax.github.io/Mindmic/announcements.json")!
-
     // Fetch every 4 hours
     private let refreshInterval: TimeInterval = 4 * 60 * 60
 
@@ -40,7 +37,7 @@ final class AnnouncementsService {
     // MARK: - Core Logic
 
     private func fetchAndMaybeShow() {
-        let request = URLRequest(url: announcementsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        let request = URLRequest(url: AppLinks.announcements, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
             guard error == nil, let data = data else { return }

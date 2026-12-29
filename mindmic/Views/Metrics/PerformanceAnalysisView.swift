@@ -1,31 +1,29 @@
 import SwiftUI
 
 struct PerformanceAnalysisView: View {
-    @Environment(\.dismiss) private var dismiss
     let transcriptions: [Transcription]
+    let onClose: () -> Void
     private let analysis: AnalysisResult
 
-    private let columns: [GridItem] = [
-        GridItem(.adaptive(minimum: 250), spacing: 16)
-    ]
-
-    init(transcriptions: [Transcription]) {
+    init(transcriptions: [Transcription], onClose: @escaping () -> Void) {
         self.transcriptions = transcriptions
+        self.onClose = onClose
         self.analysis = Self.analyze(transcriptions: transcriptions)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-                .padding()
-
-            Divider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
+        InkSheet("Performance Analysis", width: 680) {
+            Button(action: onClose) {
+                InkSymbol(.cross, size: 22, weight: 2.6).padding(8)
+            }
+            .buttonStyle(InkBareStyle())
+            .accessibilityLabel("Close")
+            .help("Close")
+            .padding(.trailing, -8)
+        } content: {
+            InkFit {
+                VStack(alignment: .leading, spacing: 0) {
                     summarySection
-                    
-                    systemInfoSection
                     
                     if !analysis.transcriptionModels.isEmpty {
                         transcriptionPerformanceSection
@@ -34,94 +32,102 @@ struct PerformanceAnalysisView: View {
                     if !analysis.enhancementModels.isEmpty {
                         enhancementPerformanceSection
                     }
+                    
+                    systemInfoSection
                 }
-                .padding()
             }
-        }
-        .frame(minWidth: 550, idealWidth: 600, maxWidth: 700, minHeight: 600, idealHeight: 750, maxHeight: 900)
-        .background(Color(.windowBackgroundColor))
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Performance Analysis")
-                .font(.title2)
-                .fontWeight(.bold)
-            Spacer()
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless)
         }
     }
 
     private var summarySection: some View {
-        HStack(spacing: 12) {
-            SummaryCard(
-                icon: "doc.text.fill", 
-                value: "\(analysis.totalTranscripts)", 
-                label: "Total Transcripts",
-                color: .indigo
-            )
-            SummaryCard(
-                icon: "waveform.path.ecg", 
-                value: "\(analysis.totalWithTranscriptionData)", 
-                label: "Analyzable",
-                color: .teal
-            )
-            SummaryCard(
-                icon: "sparkles", 
-                value: "\(analysis.totalEnhancedFiles)", 
-                label: "Enhanced",
-                color: .mint
-            )
+        HStack(spacing: 0) {
+            summary("\(analysis.totalTranscripts)", "Total Transcripts")
+            Rectangle().fill(Ink.ink).frame(width: 2)
+            summary("\(analysis.totalWithTranscriptionData)", "Analyzable")
+            Rectangle().fill(Ink.ink).frame(width: 2)
+            summary("\(analysis.totalEnhancedFiles)", "Enhanced")
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var systemInfoSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("System Information")
-                .font(.system(.title2, design: .default, weight: .bold))
-                .foregroundColor(.primary)
-
-            HStack(spacing: 12) {
-                SystemInfoCard(label: "Device", value: getMacModel())
-                SystemInfoCard(label: "Processor", value: getCPUInfo())
-                SystemInfoCard(label: "Memory", value: getMemoryInfo())
-            }
+    private func summary(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).ink(46, .heavy, tracking: -0.055, line: 44).lineLimit(1).minimumScaleFactor(0.5)
+            Text(label).inkCaption()
         }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var transcriptionPerformanceSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Transcription Models")
-                .font(.system(.title2, design: .default, weight: .bold))
-                .foregroundColor(.primary)
-
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(analysis.transcriptionModels) { modelStat in
-                    TranscriptionModelCard(modelStat: modelStat)
+        let fastest = analysis.transcriptionModels.map(\.speedFactor).max() ?? 0
+        return section("Transcription Models") {
+            ForEach(Array(analysis.transcriptionModels.enumerated()), id: \.element.id) { index, model in
+                if index > 0 { InkRule.row }
+                VStack(alignment: .leading, spacing: 9) {
+                    ModelHeadline(model: model, value: String(format: "%.1fx", model.speedFactor), label: "Faster than Real-time")
+                    // The bars compare the models: the fastest one fills the width.
+                    GeometryReader { proxy in
+                        Rectangle().fill(Ink.hot)
+                            .frame(width: fastest > 0 ? max(2, proxy.size.width * model.speedFactor / fastest) : 0)
+                    }
+                    .frame(height: 16)
+                    .accessibilityHidden(true)
+                    HStack(spacing: 22) {
+                        detail("Avg. Audio", formatDuration(model.avgAudioDuration))
+                        detail("Avg. Process Time", String(format: "%.2f s", model.avgProcessingTime))
+                    }
                 }
+                .padding(.vertical, 14)
             }
         }
     }
 
     private var enhancementPerformanceSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Enhancement Models")
-                .font(.system(.title2, design: .default, weight: .bold))
-                .foregroundColor(.primary)
-
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(analysis.enhancementModels) { modelStat in
-                    EnhancementModelCard(modelStat: modelStat)
-                }
+        section("Enhancement Models") {
+            ForEach(Array(analysis.enhancementModels.enumerated()), id: \.element.id) { index, model in
+                if index > 0 { InkRule.row }
+                ModelHeadline(model: model, value: String(format: "%.2f s", model.avgProcessingTime), label: "Avg. Enhancement Time")
+                    .padding(.top, 8)
+                    .padding(.bottom, 14)
             }
         }
     }
-    
+
+    private var systemInfoSection: some View {
+        section("System Information") {
+            HStack(alignment: .top, spacing: 34) {
+                ForEach([("Device", getMacModel()), ("Processor", getCPUInfo()), ("Memory", getMemoryInfo())], id: \.0) { label, value in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(label).inkCaption()
+                        Text(value).ink(17, .bold, line: 24)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 20)
+        }
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InkRule(2)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).inkSubheading().accessibilityAddTraits(.isHeader)
+                content()
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 14)
+        }
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        (Text(label + " ") + Text(value).font(InkFont.font(14, .bold))).ink(14, line: 20)
+    }
+
     private func formatDuration(_ duration: TimeInterval) -> String {
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.minute, .second]
@@ -243,226 +249,28 @@ private func getMemoryInfo() -> String {
 
 // MARK: - Subviews
 
-struct SummaryCard: View {
-    let icon: String
+/// The name of a model on the left, its main number on the right.
+private struct ModelHeadline: View {
+    let model: PerformanceAnalysisView.ModelStat
     let value: String
     let label: String
-    let color: Color
 
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundColor(color)
-            
-            Text(value)
-                .font(.system(.title2, design: .rounded, weight: .bold))
-                .foregroundColor(.primary)
-            
-            Text(label)
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 100)
-        .background(MetricCardBackground(color: color))
-        .cornerRadius(12)
-    }
-}
-
-struct InfoRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack {
-            Text(label)
-                .font(.headline)
-                .foregroundColor(.secondary)
-            Spacer()
-            Text(value)
-                .font(.body)
-                .foregroundColor(.primary)
-        }
-    }
-}
-
-struct SystemInfoCard: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundColor(.secondary)
-                .textCase(.uppercase)
-            
-            Text(value)
-                .font(.system(.body, design: .default, weight: .semibold))
-                .foregroundColor(.primary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .background(MetricCardBackground(color: .secondary))
-        .cornerRadius(12)
-    }
-}
-
-struct TranscriptionModelCard: View {
-    let modelStat: PerformanceAnalysisView.ModelStat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Model name and transcript count
-            HStack(alignment: .firstTextBaseline) {
-                Text(modelStat.name)
-                    .font(.headline)
-                    .fontWeight(.semibold)
+        HStack(alignment: .bottom, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.name)
+                    .ink(19, .bold, tracking: -0.015, line: 22)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-
-                Spacer()
-                
-                Text("\(modelStat.fileCount) transcripts")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .truncationMode(.middle)
+                Text(model.fileCount == 1 ? "1 transcript" : "\(model.fileCount) transcripts").inkNote()
             }
-            
-            Divider()
-
-            VStack(spacing: 16) {
-                // Main metric: Speed Factor
-                VStack {
-                    Text(String(format: "%.1fx", modelStat.speedFactor))
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundColor(.mint)
-                    Text("Faster than Real-time")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                
-                Divider()
-
-                // Secondary metrics
-                HStack {
-                    MetricDisplay(
-                        title: "Avg. Audio",
-                        value: formatDuration(modelStat.avgAudioDuration),
-                        color: .indigo
-                    )
-                    Spacer()
-                    MetricDisplay(
-                        title: "Avg. Process Time",
-                        value: String(format: "%.2f s", modelStat.avgProcessingTime),
-                        color: .teal
-                    )
-                }
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(value).ink(34, .heavy, tracking: -0.05, line: 32)
+                Text(label).ink(15, .semibold, line: 21)
             }
+            .fixedSize()
         }
-        .padding(16)
-        .background(MetricCardBackground(color: .mint))
-        .cornerRadius(12)
-    }
-    
-    private func formatDuration(_ duration: TimeInterval) -> String {
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.minute, .second]
-        formatter.unitsStyle = .abbreviated
-        return formatter.string(from: duration) ?? "0s"
-    }
-}
-
-struct EnhancementModelCard: View {
-    let modelStat: PerformanceAnalysisView.ModelStat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Model name and transcript count
-            HStack(alignment: .firstTextBaseline) {
-                Text(modelStat.name)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-
-                Spacer()
-                
-                Text("\(modelStat.fileCount) transcripts")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            }
-            
-            Divider()
-            
-            VStack(alignment: .center) {
-                Text(String(format: "%.2f s", modelStat.avgProcessingTime))
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                    .foregroundColor(.indigo)
-                Text("Avg. Enhancement Time")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .padding(16)
-        .background(MetricCardBackground(color: .indigo))
-        .cornerRadius(12)
-    }
-}
-
-struct MetricCardBackground: View {
-    let color: Color
-    
-    var body: some View {
-        RoundedRectangle(cornerRadius: 12)
-            .fill(
-                LinearGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: color.opacity(0.15), location: 0),
-                        .init(color: Color(NSColor.windowBackgroundColor).opacity(0.1), location: 0.6)
-                    ]),
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(
-                        LinearGradient(
-                            gradient: Gradient(colors: [
-                                Color(NSColor.quaternaryLabelColor).opacity(0.3),
-                                Color(NSColor.quaternaryLabelColor).opacity(0.1)
-                            ]),
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.05), radius: 5, y: 3)
-    }
-}
-
-struct MetricDisplay: View {
-    let title: String
-    let value: String
-    let color: Color
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .textCase(.uppercase)
-                .tracking(0.5)
-            
-            Text(value)
-                .font(.system(.body, design: .monospaced, weight: .semibold))
-                .foregroundColor(color)
-        }
+        .accessibilityElement(children: .combine)
     }
 }

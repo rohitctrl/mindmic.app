@@ -9,140 +9,107 @@ struct MetricsSetupView: View {
     
     var body: some View {
         ScrollView {
-            VStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
                 // Header
-                VStack(spacing: 12) {
-                    AppIconView()
-                        .frame(width: 80, height: 80)
-                        .padding(.bottom, 20)
-                       
-                    VStack(spacing: 4) {
-                        Text("Welcome to Mindmic")
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
-                            .multilineTextAlignment(.center)
-                        
-                        Text("Complete the setup to get started")
-                            .font(.system(size: 16))
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                ZStack(alignment: .topLeading) {
+                    InkPrintView(art: .mouth.placed(scale: 0.6, x: 226, y: -62, dot: 9, slip: CGPoint(x: -24, y: 20)))
+                    InkTitle("Welcome", "to Mindmic", size: 84, tracking: -0.055, leading: 0.84)
+                        .padding(.leading, 36)
+                        .padding(.top, 40)
+                    Text("Complete the setup to get started")
+                        .ink(17, line: 24)
+                        .foregroundStyle(Ink.soft)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.leading, 38)
+                        .padding(.bottom, 24)
                 }
-                .padding(.top, 20)
-                .padding(.bottom, 20)
+                .frame(height: 297)
+                .clipped()
+                InkRule(3)
                 
                 // Setup Steps
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 0) {
                     ForEach(0..<4) { index in
                         setupStep(for: index)
-                        if index < 3 {
-                            Divider().padding(.leading, 70)
-                        }
                     }
                 }
-                .background(Color(NSColor.textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.gray.opacity(0.2), lineWidth: 1)
-                )
-                .padding(.horizontal)
-                
-                Spacer(minLength: 20)
+                .padding(.horizontal, 36)
+                .padding(.top, 6)
+                .frame(maxWidth: 1000)
                 
                 // Action Button
                 actionButton
-                    .frame(maxWidth: 400)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 26)
                 
                 // Help Text
                 helpText
+                    .padding(.horizontal, 36)
+                    .padding(.top, 18)
+                    .padding(.bottom, 28)
             }
-            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minWidth: 500, minHeight: 600)
-        .background(Color(NSColor.controlBackgroundColor))
+        .inkScroll()
+        .background(Ink.paper)
     }
     
     private func setupStep(for index: Int) -> some View {
-        let stepInfo: (isCompleted: Bool, icon: String, title: String, description: String)
+        let stepInfo: (isCompleted: Bool, title: String, description: String)
         
         switch index {
         case 0:
             stepInfo = (
                 isCompleted: hotkeyManager.selectedHotkey1 != .none,
-                icon: "command",
                 title: "Set Keyboard Shortcut",
                 description: "Use Mindmic anywhere with a shortcut."
             )
         case 1:
             stepInfo = (
                 isCompleted: isAccessibilityEnabled,
-                icon: "hand.raised.fill",
                 title: "Enable Accessibility",
                 description: "Paste transcribed text at your cursor."
             )
         case 2:
             stepInfo = (
                 isCompleted: isScreenRecordingEnabled,
-                icon: "video.fill",
                 title: "Enable Screen Recording",
                 description: "Get better transcriptions with screen context."
             )
         default:
             stepInfo = (
                 isCompleted: whisperState.currentTranscriptionModel != nil,
-                icon: "arrow.down.to.line",
                 title: "Download Model",
                 description: "Choose an AI model to start transcribing."
             )
         }
         
-        return HStack(spacing: 16) {
-            Image(systemName: stepInfo.icon)
-                .font(.system(size: 18))
-                .frame(width: 40, height: 40)
-                .background((stepInfo.isCompleted ? Color.green : Color.accentColor).opacity(0.1))
-                .foregroundColor(stepInfo.isCompleted ? .green : Color.accentColor)
-                .clipShape(Circle())
-            
-            VStack(alignment: .leading, spacing: 3) {
-                Text(stepInfo.title)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                Text(stepInfo.description)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+        return VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                if stepInfo.isCompleted {
+                    InkSymbol(.tick, size: 14, weight: 3)
+                        .foregroundStyle(Ink.onGreen)
+                        .frame(width: 22, height: 22)
+                        .background(Ink.green)
+                } else {
+                    InkCheckbox(isOn: false)
+                }
+                
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(stepInfo.title).inkSubheading()
+                    Text(stepInfo.description).inkNote()
+                }
+                Spacer(minLength: 0)
             }
-            
-            Spacer()
-            
-            if stepInfo.isCompleted {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(.green)
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Color(NSColor.separatorColor))
-            }
+            .frame(height: 71)
+            InkRule.row
         }
-        .padding()
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(stepInfo.isCompleted ? "Done" : "Not done yet")
     }
     
     private var actionButton: some View {
-        Button(action: handleActionButton) {
-            HStack {
-                Text(getActionButtonTitle())
-                    .fontWeight(.semibold)
-                Image(systemName: "arrow.right")
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(Color.accentColor)
-            .foregroundColor(.white)
-            .cornerRadius(12)
-        }
-        .buttonStyle(.plain)
-        .shadow(color: Color.accentColor.opacity(0.3), radius: 8, y: 4)
+        InkButton(getActionButtonTitle(), action: handleActionButton)
     }
     
     private func handleActionButton() {
@@ -153,9 +120,7 @@ struct MetricsSetupView: View {
             if hotkeyManager.selectedHotkey1 == .none {
                 openSettings()
             } else if !AXIsProcessTrusted() {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
+                PermissionManager.requestAccessibilityPermission()
             } else if !CGPreflightScreenCaptureAccess() {
                 CGRequestScreenCaptureAccess()
                 // After requesting, open system preferences as fallback
@@ -181,8 +146,7 @@ struct MetricsSetupView: View {
     
     private var helpText: some View {
         Text("Need help? Check the Help menu for support options")
-            .font(.caption)
-            .foregroundColor(.secondary)
+            .inkNote()
     }
     
     private var isShortcutAndAccessibilityGranted: Bool {

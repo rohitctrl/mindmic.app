@@ -4,6 +4,14 @@ import AVFoundation
 import FluidAudio
 import os.log
 
+extension AsrModelVersion {
+    /// The version behind one of the app's own model names.
+    init(modelNamed name: String) {
+        let name = name.lowercased()
+        self = name.contains("ultra") ? .ultra : name.contains("v2") ? .v2 : .v3
+    }
+}
+
 class ParakeetTranscriptionService: TranscriptionService {
     private var asrManager: AsrManager?
     private var vadManager: VadManager?
@@ -11,7 +19,7 @@ class ParakeetTranscriptionService: TranscriptionService {
     private let logger = Logger(subsystem: "com.rohitk.Mindmic.parakeet", category: "ParakeetTranscriptionService")
 
     private func version(for model: any TranscriptionModel) -> AsrModelVersion {
-        model.name.lowercased().contains("v2") ? .v2 : .v3
+        AsrModelVersion(modelNamed: model.name)
     }
 
     private func ensureModelsLoaded(for version: AsrModelVersion) async throws {
@@ -33,6 +41,15 @@ class ParakeetTranscriptionService: TranscriptionService {
 
     func loadModel(for model: ParakeetModel) async throws {
         try await ensureModelsLoaded(for: version(for: model))
+        await OfflineVocabulary.shared.prepare()
+    }
+
+    /// What can be heard in a short piece of sound, with the time of each word. Needs a loaded model.
+    func words(in samples: [Float]) async throws -> [WordTiming] {
+        guard let asrManager else { throw ASRError.notInitialized }
+        var decoderState = TdtDecoderState.make(decoderLayers: await asrManager.decoderLayerCount)
+        let result = try await asrManager.transcribe(samples, decoderState: &decoderState)
+        return buildWordTimings(from: result.tokenTimings ?? [])
     }
 
     func transcribe(audioURL: URL, model: any TranscriptionModel) async throws -> String {
@@ -74,7 +91,7 @@ class ParakeetTranscriptionService: TranscriptionService {
         var decoderState = TdtDecoderState.make(decoderLayers: await asrManager.decoderLayerCount)
         let result = try await asrManager.transcribe(speechAudio, decoderState: &decoderState)
 
-        return result.text
+        return await OfflineVocabulary.shared.correct(result.text, tokenTimings: result.tokenTimings ?? [], audio: speechAudio)
     }
 
     private func readAudioSamples(from url: URL) throws -> [Float] {
@@ -101,6 +118,7 @@ class ParakeetTranscriptionService: TranscriptionService {
         if let manager = asrManager {
             Task { await manager.cleanup() }
         }
+        Task { await OfflineVocabulary.shared.release() }
         asrManager = nil
         vadManager = nil
         activeVersion = nil

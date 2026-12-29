@@ -18,14 +18,13 @@ struct PromptEditorView: View {
     }
     
     let mode: Mode
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @EnvironmentObject private var enhancementService: AIEnhancementService
     @State private var title: String
     @State private var promptText: String
     @State private var selectedIcon: PromptIcon
     @State private var description: String
     @State private var triggerWords: [String]
-    @State private var showingPredefinedPrompts = false
     @State private var useSystemInstructions: Bool
     
     private var isEditingPredefinedPrompt: Bool {
@@ -35,8 +34,9 @@ struct PromptEditorView: View {
         return false
     }
     
-    init(mode: Mode) {
+    init(mode: Mode, onClose: @escaping () -> Void) {
         self.mode = mode
+        self.onClose = onClose
         switch mode {
         case .add:
             _title = State(initialValue: "")
@@ -56,205 +56,141 @@ struct PromptEditorView: View {
     }
     
     var body: some View {
-        VStack(spacing: 0) {
-            // Header with modern styling
-            HStack {
-                Text(isEditingPredefinedPrompt ? "Edit Trigger Words" : (mode == .add ? "New Prompt" : "Edit Prompt"))
-                    .font(.title2)
-                    .fontWeight(.bold)
-                Spacer()
-                HStack(spacing: 12) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundColor(.secondary)
-                    
-                    Button {
-                        save()
-                        dismiss()
-                    } label: {
-                        Text("Save")
-                            .fontWeight(.medium)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isEditingPredefinedPrompt ? false : (title.isEmpty || promptText.isEmpty))
-                    .keyboardShortcut(.return, modifiers: .command)
+        if isEditingPredefinedPrompt {
+            // Simplified view for predefined prompts - only trigger word editing
+            InkSheet("Edit Trigger Words", width: 620, height: 420) { buttons } content: {
+                scrolling {
+                    Text("Editing: \(title)").inkHeading()
+                    Text("You can only customize the trigger words for system prompts.")
+                        .inkNote()
+                        .padding(.top, 3)
+                    divider
+                    TriggerWordsEditor(triggerWords: $triggerWords, startsFocused: true)
                 }
             }
-            .padding()
-            .background(
-                Color(NSColor.windowBackgroundColor)
-                    .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
-            )
-            
-            ScrollView {
-                VStack(spacing: 24) {
-                    if isEditingPredefinedPrompt {
-                        // Simplified view for predefined prompts - only trigger word editing
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("Editing: \(title)")
-                                .font(.title2)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.primary)
-                                .padding(.horizontal)
-                                .padding(.top, 8)
-                            
-                            Text("You can only customize the trigger words for system prompts.")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .padding(.horizontal)
-                            
-                            // Trigger Words Field using reusable component
-                            TriggerWordsEditor(triggerWords: $triggerWords)
-                                .padding(.horizontal)
+        } else {
+            // Full editing interface for custom prompts
+            InkSheet(mode == .add ? "New Prompt" : "Edit Prompt", width: 660, height: 932) { buttons } content: {
+                scrolling {
+                    HStack(alignment: .top, spacing: 14) {
+                        labeled("Title") {
+                            InkField("Enter a short, descriptive title", text: $title, startsFocused: mode == .add)
                         }
-                        .padding(.vertical, 20)
-                        
-                    } else {
-                        // Full editing interface for custom prompts
-                        // Title and Icon Section with improved layout
-                        HStack(spacing: 20) {
-                            // Title Field
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Title")
-                                    .font(.headline)
-                                    .foregroundColor(.secondary)
-                                TextField("Enter a short, descriptive title", text: $title)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.body)
-                            }
-                            .frame(maxWidth: .infinity)
-                            
-                            // Icon Selector with preview
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Icon")
-                                    .font(.headline)
-                                    .foregroundColor(.secondary)
-                                
-                                Menu {
-                                    IconMenuContent(selectedIcon: $selectedIcon)
-                                } label: {
-                                    HStack {
-                                        Image(systemName: selectedIcon.rawValue)
-                                            .font(.system(size: 16))
-                                            .foregroundColor(.accentColor)
-                                            .frame(width: 24)
-                                        
-                                        Text(selectedIcon.title)
-                                            .foregroundColor(.primary)
-                                        
-                                        Spacer()
-                                        
-                                        Image(systemName: "chevron.up.chevron.down")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(.secondary)
-                                    }
-                                    .padding(8)
-                                    .background(Color(NSColor.controlBackgroundColor))
-                                    .cornerRadius(8)
-                                }
-                                .frame(width: 180)
-                            }
-                        }
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        
-                        // Description Field
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Description")
-                                .font(.headline)
-                                .foregroundColor(.secondary)
-                            
-                            Text("Add a brief description of what this prompt does")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            
-                            TextField("Enter a description", text: $description)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.body)
-                        }
-                        .padding(.horizontal)
-                        
-                        // Prompt Text Section with improved styling
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Prompt Instructions")
-                                .font(.headline)
-                                .foregroundColor(.secondary)
-                            
-                            Text("Define how AI should enhance your transcriptions")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            
-                            if !isEditingPredefinedPrompt {
-                                HStack(spacing: 8) {
-                                    Toggle("Use System Instructions", isOn: $useSystemInstructions)
-                                    
-                                    InfoTip(
-                                        title: "System Instructions",
-                                        message: "If enabled, your instructions are combined with a general-purpose template to improve transcription quality.\n\nDisable for full control over the AI's system prompt (for advanced users)."
-                                    )
-                                }
-                                .padding(.bottom, 4)
-                            }
-
-                            TextEditor(text: $promptText)
-                                .font(.system(.body, design: .monospaced))
-                                .frame(minHeight: 200)
-                                .padding(12)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(Color(NSColor.textBackgroundColor))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-                                )
-                        }
-                        .padding(.horizontal)
-                        
-                        // Trigger Words Field using reusable component
-                        TriggerWordsEditor(triggerWords: $triggerWords)
-                            .padding(.horizontal)
-                        
-                        if case .add = mode {
-                            // Templates Section with modern styling
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text("Start with a Predefined Template")
-                                    .font(.title2)
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(.primary)
-                                
-                                let columns = [
-                                    GridItem(.flexible(), spacing: 16),
-                                    GridItem(.flexible(), spacing: 16)
-                                ]
-                                
-                                LazyVGrid(columns: columns, spacing: 16) {
-                                    ForEach(PromptTemplates.all) { template in
-                                        CleanTemplateButton(prompt: template) {
-                                            title = template.title
-                                            promptText = template.promptText
-                                            selectedIcon = template.icon
-                                            description = template.description
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(.horizontal)
-                            .padding(.vertical, 16)
-                            .background(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .fill(Color(.windowBackgroundColor).opacity(0.6))
-                            )
-                            .padding(.horizontal)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Icon").inkCaption()
+                            iconMenu
                         }
                     }
+                    
+                    labeled("Description", note: "Add a brief description of what this prompt does") {
+                        InkField("Enter a description", text: $description)
+                    }
+                    .padding(.top, 16)
+                    
+                    labeled("Prompt Instructions", note: "Define how AI should enhance your transcriptions") {
+                        InkEditor(name: "Prompt Instructions", text: $promptText)
+                            .frame(height: 172)
+                    }
+                    .padding(.top, 16)
+                    
+                    HStack(spacing: 12) {
+                        Toggle("Use System Instructions", isOn: $useSystemInstructions)
+                            .toggleStyle(.ink)
+                        Text("Use System Instructions").inkLabel().accessibilityHidden(true)
+                        InkInfoButton(info: InkInfo(
+                            title: "System Instructions",
+                            message: "If enabled, your instructions are combined with a general-purpose template to improve transcription quality.\n\nDisable for full control over the AI's system prompt (for advanced users)."
+                        ))
+                        .padding(.leading, -5)
+                    }
+                    .padding(.top, 14)
+                    
+                    divider
+                    TriggerWordsEditor(triggerWords: $triggerWords)
+                    
+                    if case .add = mode {
+                        divider
+                        templates
+                    }
                 }
-                .padding(.vertical, 20)
             }
         }
-        .frame(minWidth: 700, minHeight: 500)
+    }
+    
+    @ViewBuilder
+    private var buttons: some View {
+        InkButton("Cancel", kind: .outlined, size: .medium, action: onClose)
+        InkButton("Save", size: .medium) {
+            save()
+            onClose()
+        }
+        .disabled(isEditingPredefinedPrompt ? false : (title.isEmpty || promptText.isEmpty))
+        .keyboardShortcut(.return, modifiers: .command)
+    }
+    
+    private func scrolling<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 24)
+        }
+        .inkScroll()
+    }
+    
+    private var divider: some View {
+        InkRule.row.padding(.top, 16).padding(.bottom, 14)
+    }
+    
+    private func labeled<Content: View>(_ label: String, note: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(label).inkCaption()
+                if let note { Text(note).inkNote() }
+            }
+            content()
+        }
+    }
+    
+    private var iconMenu: some View {
+        InkMenuButton(title: "Icon", sections: iconSections) { isOpen in
+            InkMenuBox(isOpen: isOpen) { InkSymbol(selectedIcon.ink) }
+        }
+        .buttonStyle(InkBareStyle())
+        .frame(width: 84)
+        .help(selectedIcon.title)
+        .accessibilityValue(selectedIcon.title)
+    }
+    
+    private func iconSections() -> [InkMenuSection] {
+        [
+            ("Document & Text", [.documentFill, .textbox, .sealedFill]),
+            ("Communication", [.chatFill, .messageFill, .emailFill]),
+            ("Professional", [.meetingFill, .presentationFill, .briefcaseFill]),
+            ("Technical", [.codeFill, .terminalFill, .gearFill]),
+            ("Content", [.blogFill, .notesFill, .bookFill, .bookmarkFill, .pencilFill]),
+            ("Media & Creative", [.videoFill, .micFill, .musicFill, .photoFill, .brushFill]),
+        ].map { (title: String, icons: [PromptIcon]) in
+            InkMenuSection(title, icons.map { icon in
+                InkMenuItem(icon.title, icon: icon.ink, isOn: icon == selectedIcon) { selectedIcon = icon }
+            })
+        }
+    }
+    
+    private var templates: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Start with a Predefined Template").inkCaption()
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                ForEach(PromptTemplates.all) { template in
+                    TemplateButton(prompt: template) {
+                        title = template.title
+                        promptText = template.promptText
+                        selectedIcon = template.icon
+                        description = template.description
+                    }
+                }
+            }
+        }
     }
     
     private func save() {
@@ -285,130 +221,71 @@ struct PromptEditorView: View {
     }
 }
 
-// Clean template button with minimal styling
-struct CleanTemplateButton: View {
-    let prompt: TemplatePrompt
-    let action: () -> Void
-    
-    var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
-                // Clean icon design
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.accentColor.opacity(0.15))
-                        .frame(width: 44, height: 44)
-                    
-                    Image(systemName: prompt.icon.rawValue)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(.accentColor)
-                }
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(prompt.title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    
-                    Text(prompt.description)
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.controlBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// Keep the old TemplateButton for backward compatibility if needed elsewhere
 struct TemplateButton: View {
     let prompt: TemplatePrompt
     let action: () -> Void
+    @State private var isHovered = false
     
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: prompt.icon.rawValue)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundColor(.accentColor)
-                    .frame(width: 28, height: 28)
-                    .background(Color.accentColor.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                InkSymbol(prompt.icon.ink, size: 22)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(prompt.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.primary)
+                        .ink(15, .bold, line: 19)
                         .lineLimit(1)
+                    Text(prompt.description)
+                        .ink(13, line: 17)
+                        .inkSoft()
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(12)
-            .frame(height: 60)
-            .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
-            )
+            .padding(.horizontal, 14)
+            .frame(height: 76)
+            .foregroundStyle(isHovered ? Ink.onPink : Ink.ink)
+            .inkOnPink(isHovered)
+            .background(isHovered ? Ink.pink : .clear)
+            .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(InkBareStyle())
+        .onHover { isHovered = $0 }
     }
 }
 
 // Reusable Trigger Words Editor Component
 struct TriggerWordsEditor: View {
     @Binding var triggerWords: [String]
+    var startsFocused = false
+    var note = "Add multiple words that can activate this prompt"
     @State private var newTriggerWord: String = ""
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Trigger Words")
-                .font(.headline)
-                .foregroundColor(.secondary)
-            
-            Text("Add multiple words that can activate this prompt")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Trigger Words").inkCaption()
+            Text(note).inkNote().fixedSize(horizontal: false, vertical: true)
             
             // Display existing trigger words as tags
             if !triggerWords.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 220))], spacing: 8) {
+                InkFlow(spacing: 8) {
                     ForEach(triggerWords, id: \.self) { word in
                         TriggerWordItemView(word: word) {
                             triggerWords.removeAll { $0 == word }
                         }
                     }
                 }
+                .padding(.top, 8)
             }
             
             // Input for new trigger word
-            HStack {
-                TextField("Add trigger word", text: $newTriggerWord)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.body)
-                    .onSubmit {
-                        addTriggerWord()
-                    }
-                
-                Button("Add") {
-                    addTriggerWord()
-                }
-                .disabled(newTriggerWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            HStack(spacing: 8) {
+                InkField("Add trigger word", text: $newTriggerWord, startsFocused: startsFocused, onSubmit: addTriggerWord)
+                InkButton("Add", icon: .plus, kind: .outlined, size: .medium, height: 40, action: addTriggerWord)
+                    .disabled(newTriggerWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .padding(.top, 10)
         }
     }
     
@@ -425,82 +302,27 @@ struct TriggerWordsEditor: View {
     }
 }
 
-// Icon menu content for better organization
-struct IconMenuContent: View {
-    @Binding var selectedIcon: PromptIcon
-    
-    var body: some View {
-        Group {
-            IconMenuSection(title: "Document & Text", icons: [.documentFill, .textbox, .sealedFill], selectedIcon: $selectedIcon)
-            IconMenuSection(title: "Communication", icons: [.chatFill, .messageFill, .emailFill], selectedIcon: $selectedIcon)
-            IconMenuSection(title: "Professional", icons: [.meetingFill, .presentationFill, .briefcaseFill], selectedIcon: $selectedIcon)
-            IconMenuSection(title: "Technical", icons: [.codeFill, .terminalFill, .gearFill], selectedIcon: $selectedIcon)
-            IconMenuSection(title: "Content", icons: [.blogFill, .notesFill, .bookFill, .bookmarkFill, .pencilFill], selectedIcon: $selectedIcon)
-            IconMenuSection(title: "Media & Creative", icons: [.videoFill, .micFill, .musicFill, .photoFill, .brushFill], selectedIcon: $selectedIcon)
-        }
-    }
-}
-
-// Icon menu section for better organization
-struct IconMenuSection: View {
-    let title: String
-    let icons: [PromptIcon]
-    @Binding var selectedIcon: PromptIcon
-    
-    var body: some View {
-        Group {
-            Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
-            ForEach(icons, id: \.self) { icon in
-                Button(action: { selectedIcon = icon }) {
-                    Label(icon.title, systemImage: icon.rawValue)
-                }
-            }
-            if title != "Media & Creative" {
-                Divider()
-            }
-        }
-    }
-}
-
 struct TriggerWordItemView: View {
     let word: String
     let onDelete: () -> Void
-    @State private var isHovered = false
     
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             Text(word)
-                .font(.system(size: 13))
+                .ink(15, .semibold, line: 20)
                 .lineLimit(1)
-                .foregroundColor(.primary)
-            
-            Spacer(minLength: 8)
-            
             Button(action: onDelete) {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isHovered ? .red : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
+                InkSymbol(.cross, size: 13, weight: 2.4)
+                    .padding(6)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(InkBareStyle())
             .help("Remove word")
-            .onHover { hover in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isHovered = hover
-                }
-            }
+            .accessibilityLabel("Remove \(word)")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color(.windowBackgroundColor).opacity(0.4))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-        }
+        .padding(.leading, 13)
+        .padding(.trailing, 4)
+        .frame(height: 34)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
     }
-} 
+}

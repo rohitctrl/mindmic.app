@@ -12,7 +12,7 @@ DMG_NAME="MindMic"
 BUILD_DIR="build"
 APPCAST_FILE="appcast.xml"
 DOWNLOAD_BASE_URL="https://github.com/rohitctrl/mindmic.app/releases/download"
-WEBSITE_URL="https://beingpax.github.io/mindmic"
+WEBSITE_URL="https://github.com/rohitctrl/mindmic.app"
 
 # Colors for output
 RED='\033[0;31m'

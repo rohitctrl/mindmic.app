@@ -2,8 +2,10 @@ import SwiftUI
 
 struct AddCustomModelCardView: View {
     @ObservedObject var customModelManager: CustomModelManager
-    var onModelAdded: () -> Void
     var editingModel: CustomCloudModel? = nil
+    /// The form was closed without saving.
+    var onCancel: () -> Void
+    var onModelAdded: () -> Void
     
     @State private var isExpanded = false
     @State private var displayName = ""
@@ -17,11 +19,13 @@ struct AddCustomModelCardView: View {
     @State private var isSaving = false
     
     var body: some View {
-        VStack(spacing: 0) {
-            // Simple Add Model Button
-            if !isExpanded {
-                Button(action: {
-                    withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
+        Group {
+            if isExpanded {
+                form
+            } else {
+                // Simple Add Model Button
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
                         isExpanded = true
                         // Pre-fill values - either from editing model or defaults
                         if let editing = editingModel {
@@ -40,136 +44,19 @@ struct AddCustomModelCardView: View {
                             }
                         }
                     }
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .medium))
-                        Text(editingModel != nil ? "Edit Model" : "Add Model")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.accentColor)
-                    .cornerRadius(12)
-                }
-                .buttonStyle(.plain)
-                .shadow(color: Color.accentColor.opacity(0.3), radius: 8, y: 4)
-            }
-            
-            // Expandable Form Section
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 20) {
-                    // Header
-                    HStack {
-                        Text(editingModel != nil ? "Edit Custom Model" : "Add Custom Model")
-                            .font(.headline)
-                            .foregroundColor(.primary)
-                        
-                        Spacer()
-                        
-                        Button(action: {
-                            withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
-                                isExpanded = false
-                                clearForm()
-                            }
-                        }) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    
-                    // Disclaimer
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                            .font(.caption)
-                        Text("Only OpenAI-compatible transcription APIs are supported")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.orange.opacity(0.1))
-                    .cornerRadius(8)
-                    
-                    // Form fields
-                    VStack(alignment: .leading, spacing: 16) {
-                        FormField(title: "Display Name", text: $displayName, placeholder: "My Custom Model")
-                        FormField(title: "API Endpoint", text: $apiEndpoint, placeholder: "https://api.example.com/v1/audio/transcriptions")
-                        FormField(title: "API Key", text: $apiKey, placeholder: "your-api-key", isSecure: true)
-                        FormField(title: "Model Name", text: $modelName, placeholder: "whisper-1")
-                        
-                        Toggle("Multilingual Model", isOn: $isMultilingual)
-                    }
-                    
-                    // Action buttons
+                } label: {
                     HStack(spacing: 12) {
-                        Button(action: {
-                            withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
-                                isExpanded = false
-                                clearForm()
-                            }
-                        }) {
-                            Text("Cancel")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(Color.secondary.opacity(0.1))
-                                .cornerRadius(8)
-                        }
-                        .buttonStyle(.plain)
-                        
-                        Button(action: {
-                            addModel()
-                        }) {
-                            HStack(spacing: 6) {
-                                if isSaving {
-                                    ProgressView()
-                                        .scaleEffect(0.8)
-                                        .frame(width: 14, height: 14)
-                                } else {
-                                    Image(systemName: editingModel != nil ? "checkmark.circle.fill" : "plus.circle.fill")
-                                        .font(.system(size: 14))
-                                }
-                                Text(editingModel != nil ? "Update Model" : "Add Model")
-                                    .font(.system(size: 13, weight: .medium))
-                            }
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(isFormValid ? Color(.controlAccentColor) : Color.secondary)
-                                    .shadow(color: (isFormValid ? Color(.controlAccentColor) : Color.secondary).opacity(0.2), radius: 2, x: 0, y: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!isFormValid || isSaving)
+                        InkSymbol(editingModel != nil ? .pencil : .plus)
+                        Text(editingModel != nil ? "Edit Model" : "Add Model")
                     }
                 }
-                .padding(16)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.windowBackgroundColor))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color(.separatorColor), lineWidth: 1)
-                        )
-                )
+                .buttonStyle(InkButtonStyle(kind: .outlined, height: 64, fillsWidth: true))
             }
         }
-        .alert("Validation Errors", isPresented: $showingAlert) {
-            Button("OK") { }
-        } message: {
-            Text(validationErrors.joined(separator: "\n"))
-        }
+        .inkAlert("Validation Errors", message: validationErrors.joined(separator: "\n"), isPresented: $showingAlert)
         .onChange(of: editingModel) { oldValue, newValue in
             if newValue != nil {
-                withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
+                withAnimation(.easeOut(duration: 0.2)) {
                     isExpanded = true
                     // Pre-fill values from editing model
                     if let editing = newValue {
@@ -182,6 +69,70 @@ struct AddCustomModelCardView: View {
                 }
             }
         }
+    }
+    
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(editingModel != nil ? "Edit Custom Model" : "Add Custom Model")
+                    .inkHeading()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: cancel) {
+                    InkSymbol(.cross).padding(6)
+                }
+                .buttonStyle(InkBareStyle())
+                .accessibilityLabel("Close")
+                .help("Close")
+                .padding(-6)
+            }
+            
+            // Disclaimer
+            HStack(spacing: 9) {
+                InkSymbol(.info, size: 18)
+                Text("Only OpenAI-compatible transcription APIs are supported").ink(14, .semibold, line: 20)
+            }
+            .padding(.top, 10)
+            
+            // Form fields
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 16) {
+                    FormField(title: "Display Name", text: $displayName, placeholder: "My Custom Model")
+                    FormField(title: "Model Name", text: $modelName, placeholder: "whisper-1")
+                }
+                FormField(title: "API Endpoint", text: $apiEndpoint, placeholder: "https://api.example.com/v1/audio/transcriptions")
+                FormField(title: "API Key", text: $apiKey, placeholder: "your-api-key", isSecure: true)
+            }
+            .padding(.top, 16)
+            
+            HStack(spacing: 8) {
+                Toggle("Multilingual Model", isOn: $isMultilingual)
+                    .toggleStyle(.ink)
+                Text("Multilingual Model")
+                    .inkLabel()
+                    .padding(.leading, 4)
+                    .accessibilityHidden(true)
+                Spacer()
+                InkButton("Cancel", kind: .outlined, size: .medium, action: cancel)
+                InkButton(editingModel != nil ? "Update Model" : "Add Model", icon: editingModel != nil ? .tick : .plus, size: .medium) {
+                    addModel()
+                }
+                .disabled(!isFormValid || isSaving)
+            }
+            .padding(.top, 18)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 20)
+        .padding(.bottom, 22)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+    }
+    
+    private func cancel() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            isExpanded = false
+            clearForm()
+        }
+        onCancel()
     }
     
     private var isFormValid: Bool {
@@ -256,7 +207,7 @@ struct AddCustomModelCardView: View {
             onModelAdded()
             
             // Reset form and collapse
-            withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
+            withAnimation(.easeOut(duration: 0.2)) {
                 isExpanded = false
                 clearForm()
                 isSaving = false
@@ -272,19 +223,9 @@ struct FormField: View {
     var isSecure: Bool = false
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
-            
-            if isSecure {
-                SecureField(placeholder, text: $text)
-                    .textFieldStyle(.roundedBorder)
-            } else {
-                TextField(placeholder, text: $text)
-                    .textFieldStyle(.roundedBorder)
-            }
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).inkCaption().accessibilityHidden(true)
+            InkField(placeholder, text: $text, isSecure: isSecure).accessibilityLabel(title)
         }
     }
 } 

@@ -9,17 +9,19 @@ class LicenseViewModel: ObservableObject {
         case licensed
     }
     
-    @Published private(set) var licenseState: LicenseState = .trial(daysRemaining: 7)  // Default to trial
+    @Published private(set) var licenseState: LicenseState = .trial(daysRemaining: LicenseViewModel.trialPeriodDays)  // Default to trial
     @Published var licenseKey: String = ""
     @Published var isValidating = false
     @Published var validationMessage: String?
     @Published private(set) var activationsLimit: Int = 0
     
-    private let trialPeriodDays = 7
-    private let polarService = PolarService()
-    private let userDefaults = UserDefaults.standard
+    static let trialPeriodDays = 14
+    private let polarService: PolarService
+    private let userDefaults: UserDefaults
     
-    init() {
+    init(polarService: PolarService = PolarService(), userDefaults: UserDefaults = .standard) {
+        self.polarService = polarService
+        self.userDefaults = userDefaults
         loadLicenseState()
     }
     
@@ -27,7 +29,7 @@ class LicenseViewModel: ObservableObject {
         // Only set trial start date if it hasn't been set before
         if userDefaults.trialStartDate == nil {
             userDefaults.trialStartDate = Date()
-            licenseState = .trial(daysRemaining: trialPeriodDays)
+            licenseState = .trial(daysRemaining: Self.trialPeriodDays)
             NotificationCenter.default.post(name: .licenseStatusChanged, object: nil)
         }
     }
@@ -59,10 +61,10 @@ class LicenseViewModel: ObservableObject {
         if let trialStartDate = userDefaults.trialStartDate {
             let daysSinceTrialStart = Calendar.current.dateComponents([.day], from: trialStartDate, to: Date()).day ?? 0
             
-            if daysSinceTrialStart >= trialPeriodDays {
+            if daysSinceTrialStart >= Self.trialPeriodDays {
                 licenseState = .trialExpired
             } else {
-                licenseState = .trial(daysRemaining: trialPeriodDays - daysSinceTrialStart)
+                licenseState = .trial(daysRemaining: Self.trialPeriodDays - daysSinceTrialStart)
             }
         } else {
             // No trial has been started yet - start it now
@@ -70,6 +72,12 @@ class LicenseViewModel: ObservableObject {
         }
     }
     
+    /// Notices a trial that ended since the app was opened.
+    func refresh() {
+        loadLicenseState()
+    }
+
+    /// Whether a new dictation can start.
     var canUseApp: Bool {
         switch licenseState {
         case .licensed, .trial:
@@ -80,33 +88,7 @@ class LicenseViewModel: ObservableObject {
     }
     
     func openPurchaseLink() {
-        if let url = URL(string: "https://mindmic.xyz") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    // Create a personalized checkout link
-    func createCheckoutLink(customerEmail: String? = nil) async throws -> URL {
-        let polarService = PolarService()
-
-        do {
-            let checkoutResponse = try await polarService.createCheckoutLink(
-                productId: "mindmic_pro_lifetime", // You may need to adjust this product ID
-                customerEmail: customerEmail
-            )
-
-            guard let url = URL(string: checkoutResponse.url) else {
-                throw LicenseError.checkoutFailed("Invalid checkout URL returned")
-            }
-
-            return url
-        } catch {
-            // If checkout link creation fails, fallback to regular purchase link
-            if let url = URL(string: "https://mindmic.xyz") {
-                return url
-            }
-            throw error
-        }
+        NSWorkspace.shared.open(AppLinks.purchase)
     }
     
     func validateLicense() async {
@@ -128,9 +110,6 @@ class LicenseViewModel: ObservableObject {
                 return
             }
 
-            // Store the license key
-            userDefaults.licenseKey = licenseKey
-
             // Handle based on whether activation is required
             if licenseCheck.requiresActivation {
                 // If we already have an activation ID, validate with it
@@ -138,6 +117,7 @@ class LicenseViewModel: ObservableObject {
                     let isValid = try await polarService.validateLicenseKeyWithActivation(licenseKey, activationId: activationId)
                     if isValid {
                         // Existing activation is valid
+                        userDefaults.licenseKey = licenseKey
                         licenseState = .licensed
                         validationMessage = "License activated successfully!"
                         NotificationCenter.default.post(name: .licenseStatusChanged, object: nil)
@@ -149,7 +129,8 @@ class LicenseViewModel: ObservableObject {
                 // Need to create a new activation
                 let (activationId, limit) = try await polarService.activateLicenseKey(licenseKey)
 
-                // Store activation details
+                // Store the key only now, because a stored key counts as licensed at the next launch
+                userDefaults.licenseKey = licenseKey
                 userDefaults.activationId = activationId
                 userDefaults.set(true, forKey: "MindmicLicenseRequiresActivation")
                 self.activationsLimit = limit
@@ -157,6 +138,7 @@ class LicenseViewModel: ObservableObject {
 
             } else {
                 // This license doesn't require activation (unlimited devices)
+                userDefaults.licenseKey = licenseKey
                 userDefaults.activationId = nil
                 userDefaults.set(false, forKey: "MindmicLicenseRequiresActivation")
                 self.activationsLimit = licenseCheck.activationsLimit ?? 0
@@ -198,21 +180,17 @@ class LicenseViewModel: ObservableObject {
     }
     
     func removeLicense() {
-        // Remove both license key and trial data
+        // The start of the trial stays, so removing a license does not begin a new one.
         userDefaults.licenseKey = nil
         userDefaults.activationId = nil
         userDefaults.set(false, forKey: "MindmicLicenseRequiresActivation")
-        userDefaults.trialStartDate = nil
-        userDefaults.set(false, forKey: "MindmicHasLaunchedBefore")  // Allow trial to restart
-        
         userDefaults.activationsLimit = 0
         
-        licenseState = .trial(daysRemaining: trialPeriodDays)  // Reset to trial state
         licenseKey = ""
         validationMessage = nil
         activationsLimit = 0
-        NotificationCenter.default.post(name: .licenseStatusChanged, object: nil)
         loadLicenseState()
+        NotificationCenter.default.post(name: .licenseStatusChanged, object: nil)
     }
 }
 

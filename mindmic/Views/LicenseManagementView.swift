@@ -2,326 +2,239 @@ import SwiftUI
 
 struct LicenseManagementView: View {
     @StateObject private var licenseViewModel = LicenseViewModel()
-    @Environment(\.colorScheme) private var colorScheme
     let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
-
-    @State private var isCreatingCheckoutLink = false
-
-    private let polarService = PolarService()
     
+    private var isLicensed: Bool { licenseViewModel.licenseState == .licensed }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                // Hero Section
-                heroSection
-                
-                // Main Content
-                VStack(spacing: 32) {
-                    if case .licensed = licenseViewModel.licenseState {
-                        activatedContent
-                    } else {
-                        purchaseContent
-                    }
-                }
-                .padding(32)
+        InkPage(width: .infinity) {
+            InkHeader(
+                isLicensed ? "Mindmic Pro" : "Upgrade to Pro",
+                subtitle: isLicensed ? "Thank you for supporting Mindmic" : "Transcribe what you say to text\ninstantly with AI",
+                art: .rosette
+            )
+            .overlay(alignment: .topLeading) {
+                Text("v\(appVersion)")
+                    .ink(14, .semibold, line: 18)
+                    .padding(.leading, 39)
+                    .padding(.top, 14)
+            }
+        } content: {
+            if isLicensed {
+                activatedContent
+            } else {
+                purchaseContent
             }
         }
-        .background(Color(NSColor.controlBackgroundColor))
     }
     
-    private var heroSection: some View {
-        VStack(spacing: 24) {
-            // App Icon
-            AppIconView()
-            
-            // Title Section
-            VStack(spacing: 16) {
-                HStack(spacing: 16) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.blue)
-                    
-                    HStack(alignment: .lastTextBaseline, spacing: 8) { 
-                        Text(licenseViewModel.licenseState == .licensed ? "Mindmic Pro" : "Upgrade to Pro")
-                            .font(.system(size: 32, weight: .bold))
-                        
-                        Text("v\(appVersion)")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .padding(.bottom, 4)
-                    }
-                }
-                
-                Text(licenseViewModel.licenseState == .licensed ?
-                     "Thank you for supporting Mindmic" :
-                     "Transcribe what you say to text instantly with AI")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                if case .licensed = licenseViewModel.licenseState {
-                    HStack(spacing: 40) {
-                        Button {
-                            if let url = URL(string: "https://github.com/Beingpax/Mindmic/releases") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        } label: {
-                            featureItem(icon: "list.bullet.clipboard.fill", title: "Changelog", color: .blue)
-                        }
-                        .buttonStyle(.plain)
-                        
-                          
-                        Button {
-                            EmailSupport.openSupportEmail()
-                        } label: {
-                            featureItem(icon: "envelope.fill", title: "Email Support", color: .orange)
-                        }
-                        .buttonStyle(.plain)
-                        
-                        Button {
-                            if let url = URL(string: "https://www.mindmic.xyz") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        } label: {
-                            featureItem(icon: "book.fill", title: "Docs", color: .indigo)
-                        }
-                        .buttonStyle(.plain)
-                        
-                        Button {
-                            if let url = URL(string: "https://buymeacoffee.com/rohiit") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        } label: {
-                            animatedTipJarItem()
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, 8)
-                }
-            }
-        }
-        .padding(.vertical, 60)
-    }
+    // MARK: - Not bought yet
     
+    @ViewBuilder
     private var purchaseContent: some View {
-        VStack(spacing: 40) {
-            // Purchase Card
-            VStack(spacing: 24) {
-                // Lifetime Access Badge
-                HStack {
-                    Image(systemName: "infinity.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.blue)
-                    Text("Buy Once, Own Forever")
-                        .font(.headline)
-                }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 16)
-                .background(Color.blue.opacity(0.1))
-                .cornerRadius(12)
-                
-                // Purchase Button
-                Button(action: {
-                    Task {
-                        isCreatingCheckoutLink = true
-                        do {
-                            let checkoutURL = try await licenseViewModel.createCheckoutLink()
-                            await MainActor.run {
-                                NSWorkspace.shared.open(checkoutURL)
-                                isCreatingCheckoutLink = false
-                            }
-                        } catch {
-                            await MainActor.run {
-                                // Fallback to regular purchase link
-                                if let url = URL(string: "https://www.mindmic.xyz") {
-                                    NSWorkspace.shared.open(url)
-                                }
-                                isCreatingCheckoutLink = false
-                            }
-                        }
-                    }
-                }) {
-                    HStack {
-                        if isCreatingCheckoutLink {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text("Upgrade to Mindmic Pro")
-                    }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isCreatingCheckoutLink)
-                
-                // Features Grid
-                HStack(spacing: 40) {
-                    featureItem(icon: "bubble.left.and.bubble.right.fill", title: "Priority Support", color: .purple)
-                    featureItem(icon: "infinity.circle.fill", title: "Lifetime Access", color: .blue)
-                    featureItem(icon: "arrow.up.circle.fill", title: "Free Updates", color: .green)
-                    featureItem(icon: "macbook.and.iphone", title: "Multiple Devices", color: .orange)
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
+        // Purchase Card
+        VStack(alignment: .leading, spacing: 28) {
+            InkTitle("Buy Once,", "Own Forever", size: 88, tracking: -0.06, leading: 0.84)
+            InkButton("Upgrade to Mindmic Pro", icon: .right, size: .huge) {
+                licenseViewModel.openPurchaseLink()
             }
-            .padding(32)
-            .background(CardBackground(isSelected: false))
-            .shadow(color: .black.opacity(0.05), radius: 10)
-
+        }
+        .foregroundStyle(Ink.onPink)
+        .padding(.horizontal, 36)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 274)
+        .background {
+            InkTone(spacing: 12, color: Ink.hot) { point, size in
+                pow(max(0, (point.x - (size.width - 340)) / 340), 1.3) * 0.9
+            }
+        }
+        .background(Ink.pink)
+        .inkOnPink()
+        InkRule(2)
+        
+        // Features Grid
+        HStack(spacing: 0) {
+            featureItem(icon: .chat, title: "Priority Support", isFirst: true)
+            featureItem(icon: .loop, title: "Lifetime Access")
+            featureItem(icon: .redo, title: "Free Updates")
+            featureItem(icon: .mac, title: "Multiple Devices")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        InkRule(2)
+        
+        HStack(alignment: .top, spacing: 0) {
             // License Activation
-            VStack(spacing: 20) {
-                Text("Already have a license?")
-                    .font(.headline)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Already have a license?").inkHeading().accessibilityAddTraits(.isHeader)
                 
-                HStack(spacing: 12) {
-                    TextField("Enter your license key", text: $licenseViewModel.licenseKey)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-                        .textCase(.uppercase)
+                HStack(spacing: 8) {
+                    InkField("Enter your license key", text: $licenseViewModel.licenseKey, width: 232)
                     
-                    Button(action: {
+                    Button {
                         Task { await licenseViewModel.validateLicense() }
-                    }) {
-                        if licenseViewModel.isValidating {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text("Activate")
-                                .frame(width: 80)
-                        }
+                    } label: {
+                        Text("Activate")
+                            .opacity(licenseViewModel.isValidating ? 0 : 1)
+                            .overlay {
+                                if licenseViewModel.isValidating {
+                                    InkBusyDots(on: Ink.paper, off: Ink.paper.opacity(0.35))
+                                }
+                            }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle(size: .medium, height: 40))
                     .disabled(licenseViewModel.isValidating)
                 }
+                .padding(.top, 12)
                 
                 if let message = licenseViewModel.validationMessage {
-                    Text(message)
-                        .foregroundColor(.red)
-                        .font(.callout)
-                }
-            }
-            .padding(32)
-            .background(CardBackground(isSelected: false))
-            .shadow(color: .black.opacity(0.05), radius: 10)
-
-            // Already Purchased Section
-            VStack(spacing: 20) {
-                Text("Already purchased?")
-                    .font(.headline)
-
-                HStack(spacing: 12) {
-                    Text("Manage your license and device activations")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Button(action: {
-                        if let url = URL(string: "https://polar.sh/beingpax/portal/request") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }) {
-                        Text("License Management Portal")
-                            .frame(width: 180)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        InkSymbol(.cross, size: 15, weight: 2.8)
+                        Text(message).ink(15, .semibold, line: 21).fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 10)
                 }
             }
-            .padding(32)
-            .background(CardBackground(isSelected: false))
-            .shadow(color: .black.opacity(0.05), radius: 10)
-
-          }
+            .padding(.leading, 36)
+            .padding(.trailing, 24)
+            .padding(.top, 22)
+            .frame(width: 400, alignment: .topLeading)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .trailing) { Rectangle().fill(Ink.ink).frame(width: 2) }
+            
+            // Already Purchased Section
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Already purchased?").inkHeading().accessibilityAddTraits(.isHeader)
+                Text("Manage your license and device activations")
+                    .inkNote()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
+                InkButton("License Management Portal", icon: .external, kind: .outlined, size: .medium) {
+                    NSWorkspace.shared.open(AppLinks.licensePortal)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+        }
+        .frame(minHeight: 236, maxHeight: .infinity, alignment: .topLeading)
     }
     
+    private func featureItem(icon: InkIcon, title: String, isFirst: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            InkSymbol(icon, size: 26)
+            Text(title).ink(16, .bold, tracking: -0.015, line: 20)
+        }
+        .padding(.leading, isFirst ? 36 : 22)
+        .padding(.trailing, 8)
+        .padding(.top, 18)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .leading) {
+            if !isFirst { Rectangle().fill(Ink.ink).frame(width: 2) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+    
+    // MARK: - Bought
+    
+    @ViewBuilder
     private var activatedContent: some View {
-        VStack(spacing: 32) {
-            // Status Card
-            VStack(spacing: 24) {
-                HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 24))
-                        .foregroundStyle(.green)
-                    Text("License Active")
-                        .font(.headline)
-                    Spacer()
-                    Text("Active")
-                        .font(.caption)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(.green))
-                        .foregroundStyle(.white)
-                }
-                
-                Divider()
-                
-                if licenseViewModel.activationsLimit > 0 {
-                    Text("This license can be activated on up to \(licenseViewModel.activationsLimit) devices")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("You can use Mindmic Pro on all your personal devices")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+            linkTile(icon: .list, title: "Changelog", isFirst: true) {
+                NSWorkspace.shared.open(AppLinks.changelog)
+            }
+            linkTile(icon: .mail, title: "Email Support") {
+                EmailSupport.openSupportEmail()
+            }
+            linkTile(icon: .book, title: "Docs") {
+                if let url = URL(string: "https://www.mindmic.xyz") {
+                    NSWorkspace.shared.open(url)
                 }
             }
-            .padding(32)
-            .background(CardBackground(isSelected: false))
-            .shadow(color: .black.opacity(0.05), radius: 10)
-            
-            // Deactivation Card
-            VStack(alignment: .leading, spacing: 16) {
-                Text("License Management")
-                    .font(.headline)
-
-                Button(role: .destructive, action: {
-                    licenseViewModel.removeLicense()
-                }) {
-                    Label("Deactivate License", systemImage: "xmark.circle.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+            linkTile(icon: .gift, title: "Tip Jar") {
+                if let url = URL(string: "https://buymeacoffee.com/rohiit") {
+                    NSWorkspace.shared.open(url)
                 }
-                .buttonStyle(.bordered)
             }
-            .padding(32)
-            .background(CardBackground(isSelected: false))
-            .shadow(color: .black.opacity(0.05), radius: 10)
         }
+        InkRule(2)
+        
+        // Status Card
+        HStack(spacing: 18) {
+            InkSymbol(.seal, size: 30)
+                .foregroundStyle(Ink.onGreen)
+                .frame(width: 56, height: 56)
+                .background(Ink.green)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("License Active").ink(30, .heavy, tracking: -0.045, line: 32).accessibilityAddTraits(.isHeader)
+                Text(licenseViewModel.activationsLimit > 0
+                    ? "This license can be activated on up to \(licenseViewModel.activationsLimit) devices"
+                    : "You can use Mindmic Pro on all your personal devices")
+                    .ink(16, line: 22.4)
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 8) {
+                Circle().fill(Ink.green).frame(width: 11, height: 11)
+                Text("Active").ink(15, .bold, line: 21)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 28)
+        InkRule(2)
+        
+        // Deactivation Card
+        VStack(alignment: .leading, spacing: 14) {
+            Text("License Management").inkHeading().accessibilityAddTraits(.isHeader)
+            InkButton("Deactivate License", icon: .cross, kind: .outlined) {
+                licenseViewModel.removeLicense()
+            }
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 24)
+        
+        Spacer(minLength: 0)
+        InkTone(spacing: 12) { point, _ in
+            pow(max(0, (point.y - 14 + point.x * 0.05) / 210), 1.7) * 0.95
+        }
+        .frame(height: 190)
     }
     
-    private func featureItem(icon: String, title: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(color)
-            
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.primary)
+    private func linkTile(icon: InkIcon, title: String, isFirst: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            LinkTile(icon: icon, title: title, isFirst: isFirst)
         }
-    }
-    
-    @State private var heartPulse = false
-    
-    private func animatedTipJarItem() -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "heart.fill")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.pink)
-                .scaleEffect(heartPulse ? 1.3 : 1.0)
-                .animation(
-                    Animation.easeInOut(duration: 1.2)
-                        .repeatForever(autoreverses: true),
-                    value: heartPulse
-                )
-                .onAppear {
-                    heartPulse = true
-                }
-            
-            Text("Tip Jar")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.primary)
-        }
+        .buttonStyle(InkBareStyle())
     }
 }
 
-
+private struct LinkTile: View {
+    let icon: InkIcon
+    let title: String
+    let isFirst: Bool
+    @State private var isHovered = false
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                InkSymbol(icon, size: 30)
+                Spacer()
+                InkSymbol(.external, size: 15)
+            }
+            Spacer()
+            Text(title).inkSubheading()
+        }
+        .padding(.leading, isFirst ? 36 : 22)
+        .padding(.trailing, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 128)
+        .foregroundStyle(isHovered ? Ink.onPink : Ink.ink)
+        .background(isHovered ? Ink.pink : .clear)
+        .overlay(alignment: .leading) {
+            if !isFirst { Rectangle().fill(Ink.ink).frame(width: 2) }
+        }
+        .onHover { isHovered = $0 }
+    }
+}

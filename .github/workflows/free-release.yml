@@ -1,9 +1,7 @@
 name: Free Distribution Release
 
+# Only by hand, so a version tag never publishes an app on its own.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
@@ -45,7 +43,8 @@ jobs:
             VERSION="${{ github.event.inputs.version }}"
           fi
           echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "BUILD_NUMBER=${{ github.run_number }}" >> $GITHUB_ENV
+          # Has to be higher than in every version before, or updates are not offered.
+          echo "BUILD_NUMBER=$(sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9][0-9]*\);.*/\1/p' mindmic.xcodeproj/project.pbxproj | sort -n | tail -1)" >> $GITHUB_ENV
           xcodebuild -version
           cmake --version | head -1
 
@@ -165,6 +164,7 @@ jobs:
         run: |
           mkdir -p build-unsigned/dmg_temp
           ditto build-unsigned/MindMic.app build-unsigned/dmg_temp/MindMic.app
+          cp LICENSE build-unsigned/dmg_temp/LICENSE.txt
           ln -s /Applications build-unsigned/dmg_temp/Applications
 
           cat > build-unsigned/dmg_temp/INSTALL-README.txt <<'TXT'

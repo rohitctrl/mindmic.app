@@ -16,48 +16,28 @@ enum ViewType: String, CaseIterable {
     case settings = "Settings"
     case license = "Mindmic Pro"
     
-    var icon: String {
+    var icon: InkIcon {
         switch self {
-        case .metrics: return "gauge.medium"
-        case .transcribeAudio: return "waveform.circle.fill"
-        case .history: return "doc.text.fill"
-        case .models: return "brain.head.profile"
-        case .enhancement: return "wand.and.stars"
-        case .powerMode: return "sparkles.square.fill.on.square"
-        case .permissions: return "shield.fill"
-        case .audioInput: return "mic.fill"
-        case .dictionary: return "character.book.closed.fill"
-        case .settings: return "gearshape.fill"
-        case .license: return "checkmark.seal.fill"
+        case .metrics: return .gauge
+        case .transcribeAudio: return .wave
+        case .history: return .page
+        case .models: return .layers
+        case .enhancement: return .pencil
+        case .powerMode: return .bolt
+        case .permissions: return .shield
+        case .audioInput: return .mic
+        case .dictionary: return .book
+        case .settings: return .sliders
+        case .license: return .seal
         }
     }
 }
 
-struct VisualEffectView: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-    let blendingMode: NSVisualEffectView.BlendingMode
-    
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let visualEffectView = NSVisualEffectView()
-        visualEffectView.material = material
-        visualEffectView.blendingMode = blendingMode
-        visualEffectView.state = .active
-        return visualEffectView
-    }
-    
-    func updateNSView(_ visualEffectView: NSVisualEffectView, context: Context) {
-        visualEffectView.material = material
-        visualEffectView.blendingMode = blendingMode
-    }
-}
-
 struct DynamicSidebar: View {
+    static let width: CGFloat = 200
     @Binding var selectedView: ViewType
-    @Binding var hoveredView: ViewType?
-    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("powerModeUIFlag") private var powerModeUIFlag = false
     @StateObject private var licenseViewModel = LicenseViewModel()
-    @Namespace private var buttonAnimation
     
     private var visibleViewTypes: [ViewType] {
         ViewType.allCases.filter { viewType in
@@ -69,113 +49,81 @@ struct DynamicSidebar: View {
     }
 
     var body: some View {
-        VStack(spacing: 15) {
-            // App Header
-            HStack(spacing: 6) {
-                if let appIcon = NSImage(named: "AppIcon") {
-                    Image(nsImage: appIcon)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 28, height: 28)
-                        .cornerRadius(8)
-                }
-                
+        VStack(alignment: .leading, spacing: 0) {
+            // App Header, below the window buttons
+            HStack(spacing: 8) {
                 Text("Mindmic")
-                    .font(.system(size: 14, weight: .semibold))
+                    .ink(26, .heavy, tracking: -0.05, line: 32)
                 
                 if case .licensed = licenseViewModel.licenseState {
                     Text("PRO")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
+                        .ink(12, .heavy, line: 16)
+                        .foregroundStyle(Ink.onPink)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.blue)
-                        .cornerRadius(4)
+                        .background(Ink.pink)
                 }
-                
-                Spacer()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .frame(height: 32)
+            .padding(.leading, 20)
+            .padding(.top, 54)
+            .padding(.bottom, 26)
             
             // Navigation Items
             ForEach(visibleViewTypes, id: \.self) { viewType in
-                DynamicSidebarButton(
-                    title: viewType.rawValue,
-                    systemImage: viewType.icon,
-                    isSelected: selectedView == viewType,
-                    isHovered: hoveredView == viewType,
-                    namespace: buttonAnimation
-                ) {
+                DynamicSidebarButton(viewType: viewType, isSelected: selectedView == viewType) {
                     selectedView = viewType
-                }
-                .onHover { isHovered in
-                    hoveredView = isHovered ? viewType : nil
                 }
             }
             
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity)
+        .background(alignment: .trailing) { Rectangle().fill(Ink.ink).frame(width: 3) }
+        .background(Ink.paper)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pages")
     }
 }
 
 struct DynamicSidebarButton: View {
-    let title: String
-    let systemImage: String
+    let viewType: ViewType
     let isSelected: Bool
-    let isHovered: Bool
-    let namespace: Namespace.ID
     let action: () -> Void
-    
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 18, weight: .medium))
-                    .frame(width: 24, height: 24)
-                
-                Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                InkSymbol(viewType.icon, weight: isSelected ? 2.4 : 2)
+                Text(viewType.rawValue)
+                    .font(InkFont.font(16, isSelected ? .heavy : .semibold))
+                    .tracking(-0.16)
                     .lineLimit(1)
-                Spacer()
+                    .fixedSize()
             }
-            .foregroundColor(isSelected ? .white : (isHovered ? .accentColor : .primary))
-            .frame(height: 40)
+            .padding(.leading, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 16)
-            .background(
-                ZStack {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.accentColor)
-                            .shadow(color: Color.accentColor.opacity(0.5), radius: 5, x: 0, y: 2)
-                    } else if isHovered {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.05))
-                    }
-                }
-            )
-            .padding(.horizontal, 8)
+            .frame(height: 50)
+            .foregroundStyle(isSelected ? Ink.onPink : Ink.ink)
+            // The selected row runs over the line next to it.
+            .background(isSelected ? Ink.pink : .clear)
+            .background(alignment: .leading) {
+                if isHovered && !isSelected { Ink.track.opacity(0.6).padding(.trailing, 3) }
+            }
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(InkBareStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var whisperState: WhisperState
     @EnvironmentObject private var hotkeyManager: HotkeyManager
-    @AppStorage("powerModeUIFlag") private var powerModeUIFlag = false
     @State private var selectedView: ViewType = .metrics
-    @State private var hoveredView: ViewType?
     @State private var hasLoadedData = false
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-    @StateObject private var licenseViewModel = LicenseViewModel()
-    
     
     private var isSetupComplete: Bool {
         hasLoadedData &&
@@ -186,21 +134,18 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            DynamicSidebar(
-                selectedView: $selectedView,
-                hoveredView: $hoveredView
-            )
-            .frame(width: 200)
-            .navigationSplitViewColumnWidth(200)
-        } detail: {
+        HStack(spacing: 0) {
+            DynamicSidebar(selectedView: $selectedView)
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .toolbar(.hidden, for: .automatic)
-                .navigationTitle("")
         }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 940, minHeight: 730)
+        .frame(minWidth: WindowManager.smallestPage.width, minHeight: WindowManager.smallestPage.height)
+        .background(Ink.paper)
+        .foregroundStyle(Ink.ink)
+        .inkNotices()
+        .inkDialogs()
+        // The pages run up to the top edge, behind the window buttons.
+        .ignoresSafeArea(.container, edges: .top)
         .onAppear {
             hasLoadedData = true
         }

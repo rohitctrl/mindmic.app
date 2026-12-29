@@ -17,159 +17,22 @@ struct AudioCleanupSettingsView: View {
     @State private var showTranscriptCleanupResult = false
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("Control how Mindmic handles your transcription data and audio recordings for privacy and storage management.")
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
+                .inkNote(15)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 8)
             
-            Toggle("Automatically delete transcript history", isOn: $isTranscriptionCleanupEnabled)
-                .toggleStyle(.switch)
-                .padding(.vertical, 4)
-            
-            if isTranscriptionCleanupEnabled {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Delete transcripts older than", selection: $transcriptionRetentionMinutes) {
-                        Text("Immediately").tag(0)
-                        Text("1 hour").tag(60)
-                        Text("1 day").tag(24 * 60)
-                        Text("3 days").tag(3 * 24 * 60)
-                        Text("7 days").tag(7 * 24 * 60)
-                    }
-                    .pickerStyle(.menu)
-
-                    Text("Older transcripts will be deleted automatically based on your selection.")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-
-                    Button(action: {
-                        Task {
-                            await TranscriptionAutoCleanupService.shared.runManualCleanup(modelContext: whisperState.modelContext)
-                            await MainActor.run {
-                                showTranscriptCleanupResult = true
-                            }
-                        }
-                    }) {
-                        HStack {
-                            Image(systemName: "trash.circle")
-                            Text("Run Transcript Cleanup Now")
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .alert("Transcript Cleanup", isPresented: $showTranscriptCleanupResult) {
-                        Button("OK", role: .cancel) { }
-                    } message: {
-                        Text("Cleanup triggered. Old transcripts are cleaned up according to your retention setting.")
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            if !isTranscriptionCleanupEnabled {
-                Toggle("Enable automatic audio cleanup", isOn: $isAudioCleanupEnabled)
-                    .toggleStyle(.switch)
-                    .padding(.vertical, 4)
-            }
-
-            if isAudioCleanupEnabled && !isTranscriptionCleanupEnabled {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Keep audio files for", selection: $audioRetentionPeriod) {
-                        Text("1 day").tag(1)
-                        Text("3 days").tag(3)
-                        Text("7 days").tag(7)
-                        Text("14 days").tag(14)
-                        Text("30 days").tag(30)
-                    }
-                    .pickerStyle(.menu)
-                    
-                    Text("Audio files older than the selected period will be automatically deleted, while keeping the text transcripts intact.")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-                }
-                .padding(.vertical, 4)
+            InkRows {
+                InkRow("Automatically delete transcript history", isOn: $isTranscriptionCleanupEnabled)
                 
-                Button(action: {
-                    // Start by analyzing what would be cleaned up
-                    Task {
-                        // Update UI state
-                        await MainActor.run {
-                            isPerformingCleanup = true
-                        }
-                        
-                        // Get cleanup info
-                        let info = await AudioCleanupManager.shared.getCleanupInfo(modelContext: whisperState.modelContext)
-                        
-                        // Update UI with results
-                        await MainActor.run {
-                            cleanupInfo = info
-                            isPerformingCleanup = false
-                            isShowingConfirmation = true
-                        }
-                    }
-                }) {
-                    HStack {
-                        if isPerformingCleanup {
-                            ProgressView()
-                                .controlSize(.small)
-                                .padding(.trailing, 4)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        Text(isPerformingCleanup ? "Analyzing..." : "Run Cleanup Now")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(isPerformingCleanup)
-                .alert("Audio Cleanup", isPresented: $isShowingConfirmation) {
-                    Button("Cancel", role: .cancel) { }
+                if isTranscriptionCleanupEnabled {
+                    transcriptCleanup
+                } else {
+                    InkRow("Enable automatic audio cleanup", isOn: $isAudioCleanupEnabled)
                     
-                    if cleanupInfo.fileCount > 0 {
-                        Button("Delete \(cleanupInfo.fileCount) Files", role: .destructive) {
-                            Task {
-                                // Update UI state
-                                await MainActor.run {
-                                    isPerformingCleanup = true
-                                }
-                                
-                                // Perform cleanup
-                                let result = await AudioCleanupManager.shared.runCleanupForTranscriptions(
-                                    modelContext: whisperState.modelContext, 
-                                    transcriptions: cleanupInfo.transcriptions
-                                )
-                                
-                                // Update UI with results
-                                await MainActor.run {
-                                    cleanupResult = result
-                                    isPerformingCleanup = false
-                                    showResultAlert = true
-                                }
-                            }
-                        }
-                    }
-                } message: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if cleanupInfo.fileCount > 0 {
-                            Text("This will delete \(cleanupInfo.fileCount) audio files older than \(audioRetentionPeriod) day\(audioRetentionPeriod > 1 ? "s" : "").")
-                            Text("Total size to be freed: \(AudioCleanupManager.shared.formatFileSize(cleanupInfo.totalSize))")
-                            Text("The text transcripts will be preserved.")
-                        } else {
-                            Text("No audio files found that are older than \(audioRetentionPeriod) day\(audioRetentionPeriod > 1 ? "s" : "").")
-                        }
-                    }
-                }
-                .alert("Cleanup Complete", isPresented: $showResultAlert) {
-                    Button("OK", role: .cancel) { }
-                } message: {
-                    if cleanupResult.errorCount > 0 {
-                        Text("Successfully deleted \(cleanupResult.deletedCount) audio files. Failed to delete \(cleanupResult.errorCount) files.")
-                    } else {
-                        Text("Successfully deleted \(cleanupResult.deletedCount) audio files.")
+                    if isAudioCleanupEnabled {
+                        audioCleanup
                     }
                 }
             }
@@ -182,4 +45,130 @@ struct AudioCleanupSettingsView: View {
             }
         }
     }
-} 
+    
+    @ViewBuilder
+    private var transcriptCleanup: some View {
+        InkRow("Delete transcripts older than") {
+            InkPicker(
+                title: "Delete transcripts older than",
+                value: Self.transcriptPeriods.first { $0.minutes == transcriptionRetentionMinutes }?.name ?? "\(transcriptionRetentionMinutes) minutes",
+                selection: $transcriptionRetentionMinutes,
+                width: 130,
+                options: Self.transcriptPeriods.map { InkOption($0.minutes, $0.name) }
+            )
+        }
+        
+        Text("Older transcripts will be deleted automatically based on your selection.")
+            .inkNote()
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 2)
+            .padding(.bottom, 12)
+        
+        InkButton("Run Transcript Cleanup Now", icon: .trash, kind: .outlined, size: .medium) {
+            Task {
+                await TranscriptionAutoCleanupService.shared.runManualCleanup(modelContext: whisperState.modelContext)
+                await MainActor.run {
+                    showTranscriptCleanupResult = true
+                }
+            }
+        }
+        .padding(.bottom, 4)
+        .inkAlert(
+            "Transcript Cleanup",
+            message: "Cleanup triggered. Old transcripts are cleaned up according to your retention setting.",
+            isPresented: $showTranscriptCleanupResult
+        )
+    }
+    
+    @ViewBuilder
+    private var audioCleanup: some View {
+        InkRow("Keep audio files for") {
+            InkPicker(
+                title: "Keep audio files for",
+                value: "\(audioRetentionPeriod) day\(audioRetentionPeriod == 1 ? "" : "s")",
+                selection: $audioRetentionPeriod,
+                width: 130,
+                options: [1, 3, 7, 14, 30].map { InkOption($0, "\($0) day\($0 == 1 ? "" : "s")") }
+            )
+        }
+        
+        Text("Audio files older than the selected period will be automatically deleted, while keeping the text transcripts intact.")
+            .inkNote()
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 2)
+            .padding(.bottom, 12)
+        
+        InkButton(isPerformingCleanup ? "Analyzing..." : "Run Cleanup Now", icon: .redo, kind: .outlined, size: .medium) {
+            // Start by analyzing what would be cleaned up
+            Task {
+                // Update UI state
+                await MainActor.run {
+                    isPerformingCleanup = true
+                }
+                
+                // Get cleanup info
+                let info = await AudioCleanupManager.shared.getCleanupInfo(modelContext: whisperState.modelContext)
+                
+                // Update UI with results
+                await MainActor.run {
+                    cleanupInfo = info
+                    isPerformingCleanup = false
+                    isShowingConfirmation = true
+                }
+            }
+        }
+        .disabled(isPerformingCleanup)
+        .padding(.bottom, 4)
+        .inkAlert("Audio Cleanup", message: confirmationMessage, isPresented: $isShowingConfirmation, actions: confirmationActions)
+        .inkAlert(
+            "Cleanup Complete",
+            message: cleanupResult.errorCount > 0
+                ? "Successfully deleted \(cleanupResult.deletedCount) audio files. Failed to delete \(cleanupResult.errorCount) files."
+                : "Successfully deleted \(cleanupResult.deletedCount) audio files.",
+            isPresented: $showResultAlert
+        )
+    }
+    
+    private static let transcriptPeriods: [(name: String, minutes: Int)] = [
+        ("Immediately", 0),
+        ("1 hour", 60),
+        ("1 day", 24 * 60),
+        ("3 days", 3 * 24 * 60),
+        ("7 days", 7 * 24 * 60),
+    ]
+    
+    private var confirmationMessage: String {
+        let period = "\(audioRetentionPeriod) day\(audioRetentionPeriod > 1 ? "s" : "")"
+        guard cleanupInfo.fileCount > 0 else { return "No audio files found that are older than \(period)." }
+        return """
+        This will delete \(cleanupInfo.fileCount) audio files older than \(period).
+        Total size to be freed: \(AudioCleanupManager.shared.formatFileSize(cleanupInfo.totalSize))
+        The text transcripts will be preserved.
+        """
+    }
+    
+    private var confirmationActions: [InkAlertAction] {
+        guard cleanupInfo.fileCount > 0 else { return [.cancel] }
+        return [.cancel, InkAlertAction("Delete \(cleanupInfo.fileCount) Files", .destructive) {
+            Task {
+                // Update UI state
+                await MainActor.run {
+                    isPerformingCleanup = true
+                }
+                
+                // Perform cleanup
+                let result = await AudioCleanupManager.shared.runCleanupForTranscriptions(
+                    modelContext: whisperState.modelContext, 
+                    transcriptions: cleanupInfo.transcriptions
+                )
+                
+                // Update UI with results
+                await MainActor.run {
+                    cleanupResult = result
+                    isPerformingCleanup = false
+                    showResultAlert = true
+                }
+            }
+        }]
+    }
+}

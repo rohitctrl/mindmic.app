@@ -4,10 +4,8 @@ struct NotchRecorderView: View {
     @ObservedObject var whisperState: WhisperState
     @ObservedObject var recorder: Recorder
     @EnvironmentObject var windowManager: NotchWindowManager
-    @State private var isHovering = false
     @State private var activePopover: ActivePopoverState = .none
-    @ObservedObject private var powerModeManager = PowerModeManager.shared
-    
+
     @EnvironmentObject private var enhancementService: AIEnhancementService
     
     private var menuBarHeight: CGFloat {
@@ -31,23 +29,13 @@ struct NotchRecorderView: View {
     }
     
     private var leftSection: some View {
-        HStack(spacing: 12) {
-            RecorderPromptButton(
-                activePopover: $activePopover,
-                buttonSize: 22,
-                padding: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-            )
-
-            RecorderPowerModeButton(
-                activePopover: $activePopover,
-                buttonSize: 22,
-                padding: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-            )
-
-            Spacer()
+        let buttonSize = CGSize(width: 34, height: menuBarHeight)
+        return HStack(spacing: 0) {
+            RecorderPromptButton(activePopover: $activePopover, size: buttonSize)
+            RecorderPowerModeButton(activePopover: $activePopover, size: buttonSize)
         }
-        .frame(width: 64)
-        .padding(.leading, 16)
+        .padding(.leading, 10)
+        .frame(width: 80, alignment: .leading)
     }
     
     private var centerSection: some View {
@@ -58,22 +46,13 @@ struct NotchRecorderView: View {
     }
     
     private var rightSection: some View {
-        HStack(spacing: 8) {
-            Spacer()
-            statusDisplay
-        }
-        .frame(width: 64)
-        .padding(.trailing, 16)
-    }
-    
-    private var statusDisplay: some View {
         RecorderStatusDisplay(
             currentState: whisperState.recordingState,
             audioMeter: recorder.audioMeter,
             menuBarHeight: menuBarHeight
         )
-        .frame(width: 70)
-        .padding(.trailing, 8)
+        .frame(width: 64)
+        .padding(.trailing, 16)
     }
     
     var body: some View {
@@ -90,10 +69,7 @@ struct NotchRecorderView: View {
                     NotchShape(cornerRadius: 10)
                 }
                 .clipped()
-                .onHover { hovering in
-                    isHovering = hovering
-                }
-                .opacity(windowManager.isVisible ? 1 : 0)
+                .background { LiveTextAnchor(live: whisperState.liveTranscriber, isCovered: activePopover != .none) }
             }
         }
     }

@@ -2,6 +2,7 @@ import Foundation
 import os
 
 enum AIProvider: String, CaseIterable {
+    case onDevice = "On This Mac"
     case cerebras = "Cerebras"
     case groq = "GROQ"
     case gemini = "Gemini"
@@ -17,6 +18,8 @@ enum AIProvider: String, CaseIterable {
     
     var baseURL: String {
         switch self {
+        case .onDevice:
+            return ""
         case .cerebras:
             return "https://api.cerebras.ai/v1/chat/completions"
         case .groq:
@@ -44,6 +47,8 @@ enum AIProvider: String, CaseIterable {
     
     var defaultModel: String {
         switch self {
+        case .onDevice:
+            return "Apple Intelligence"
         case .cerebras:
             return "gpt-oss-120b"
         case .groq:
@@ -123,7 +128,7 @@ enum AIProvider: String, CaseIterable {
             return ["scribe_v1", "scribe_v1_experimental"]
         case .deepgram:
             return ["whisper-1"]
-        case .ollama:
+        case .ollama, .onDevice:
             return []
         case .custom:
             return []
@@ -134,7 +139,7 @@ enum AIProvider: String, CaseIterable {
     
     var requiresAPIKey: Bool {
         switch self {
-        case .ollama:
+        case .ollama, .onDevice:
             return false
         default:
             return true
@@ -161,7 +166,7 @@ class AIService: ObservableObject {
         didSet {
             userDefaults.set(selectedProvider.rawValue, forKey: "selectedAIProvider")
             if selectedProvider.requiresAPIKey {
-                if let savedKey = userDefaults.string(forKey: "\(selectedProvider.rawValue)APIKey") {
+                if let savedKey = APIKeyStore.shared.key(for: selectedProvider.rawValue) {
                     self.apiKey = savedKey
                     self.isAPIKeyValid = true
                 } else {
@@ -170,7 +175,7 @@ class AIService: ObservableObject {
                 }
             } else {
                 self.apiKey = ""
-                self.isAPIKeyValid = true
+                self.isAPIKeyValid = selectedProvider != .onDevice || OnDeviceCleanup.status == .ready
                 if selectedProvider == .ollama {
                     Task {
                         await ollamaService.checkConnection()
@@ -187,13 +192,16 @@ class AIService: ObservableObject {
     private lazy var ollamaService = OllamaService()
     
     @Published private var openRouterModels: [String] = []
+    private var freeOpenRouterModels: Set<String> = []
     
     var connectedProviders: [AIProvider] {
         AIProvider.allCases.filter { provider in
             if provider == .ollama {
                 return ollamaService.isConnected
+            } else if provider == .onDevice {
+                return OnDeviceCleanup.status == .ready
             } else if provider.requiresAPIKey {
-                return userDefaults.string(forKey: "\(provider.rawValue)APIKey") != nil
+                return APIKeyStore.shared.key(for: provider.rawValue) != nil
             }
             return false
         }
@@ -222,16 +230,17 @@ class AIService: ObservableObject {
            let provider = AIProvider(rawValue: savedProvider) {
             self.selectedProvider = provider
         } else {
-            self.selectedProvider = .gemini
+            // Works without a key, so it comes first where it can run.
+            self.selectedProvider = OnDeviceCleanup.status == .ready ? .onDevice : .gemini
         }
         
         if selectedProvider.requiresAPIKey {
-            if let savedKey = userDefaults.string(forKey: "\(selectedProvider.rawValue)APIKey") {
+            if let savedKey = APIKeyStore.shared.key(for: selectedProvider.rawValue) {
                 self.apiKey = savedKey
                 self.isAPIKeyValid = true
             }
         } else {
-            self.isAPIKeyValid = true
+            self.isAPIKeyValid = selectedProvider != .onDevice || OnDeviceCleanup.status == .ready
         }
         
         loadSavedModelSelections()
@@ -251,10 +260,12 @@ class AIService: ObservableObject {
         if let savedModels = userDefaults.array(forKey: "openRouterModels") as? [String] {
             openRouterModels = savedModels
         }
+        freeOpenRouterModels = Set(userDefaults.stringArray(forKey: "openRouterFreeModels") ?? [])
     }
     
     private func saveOpenRouterModels() {
         userDefaults.set(openRouterModels, forKey: "openRouterModels")
+        userDefaults.set(freeOpenRouterModels.sorted(), forKey: "openRouterFreeModels")
     }
     
     func selectModel(_ model: String) {
@@ -284,7 +295,7 @@ class AIService: ObservableObject {
                 if isValid {
                     self.apiKey = key
                     self.isAPIKeyValid = true
-                    self.userDefaults.set(key, forKey: "\(self.selectedProvider.rawValue)APIKey")
+                    APIKeyStore.shared.set(key, for: self.selectedProvider.rawValue)
                     NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
                 } else {
                     self.isAPIKeyValid = false
@@ -309,6 +320,8 @@ class AIService: ObservableObject {
             verifyDeepgramAPIKey(key, completion: completion)
         case .mistral:
             verifyMistralAPIKey(key, completion: completion)
+        case .openRouter:
+            verifyOpenRouterAPIKey(key, completion: completion)
         default:
             verifyOpenAICompatibleAPIKey(key, completion: completion)
         }
@@ -356,6 +369,24 @@ class AIService: ObservableObject {
                 self.logger.notice("🔑 API key verification failed for \(self.selectedProvider.rawValue, privacy: .public): Invalid response")
                 completion(false)
             }
+        }.resume()
+    }
+    
+    /// Asks about the key itself. A test message would also fail for a good key when the chosen model costs more than the credits left.
+    static func openRouterKeyRequest(_ key: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/key")!)
+        request.httpMethod = "GET"
+        request.addValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+    
+    private func verifyOpenRouterAPIKey(_ key: String, completion: @escaping (Bool) -> Void) {
+        URLSession.shared.dataTask(with: Self.openRouterKeyRequest(key)) { _, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status != 200 {
+                self.logger.notice("🔑 API key verification failed for OpenRouter - Status: \(status ?? 0) \(error?.localizedDescription ?? "", privacy: .public)")
+            }
+            completion(status == 200)
         }.resume()
     }
     
@@ -468,7 +499,7 @@ class AIService: ObservableObject {
         
         apiKey = ""
         isAPIKeyValid = false
-        userDefaults.removeObject(forKey: "\(selectedProvider.rawValue)APIKey")
+        APIKeyStore.shared.remove(selectedProvider.rawValue)
         NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
     }
     
@@ -509,6 +540,30 @@ class AIService: ObservableObject {
         userDefaults.set(modelName, forKey: "ollamaSelectedModel")
     }
     
+    /// Lists saved before the prices were read only have the name to go by.
+    func isFreeOpenRouterModel(_ model: String) -> Bool {
+        model.hasSuffix(":free") || freeOpenRouterModels.contains(model)
+    }
+    
+    /// The models that cost nothing per word or request. Routers with changing prices have a price below zero.
+    static func freeModels(in list: [[String: Any]]) -> Set<String> {
+        Set(list.compactMap { model in
+            guard let id = model["id"] as? String, let pricing = model["pricing"] as? [String: Any],
+                  pricing["prompt"] != nil, pricing["completion"] != nil else { return nil }
+            let isFree = ["prompt", "completion", "request"].allSatisfy { key in
+                guard let price = pricing[key] else { return true }
+                return Double("\(price)") == 0
+            }
+            return isFree ? id : nil
+        })
+    }
+    
+    /// The model to switch to when OpenRouter no longer has the default one.
+    static func replacement(for model: String, in models: [String]) -> String? {
+        guard model == AIProvider.openRouter.defaultModel, !models.contains(model) else { return nil }
+        return models.min()
+    }
+    
     func fetchOpenRouterModels() async {
         let url = URL(string: "https://openrouter.ai/api/v1/models")!
         var request = URLRequest(url: url)
@@ -540,11 +595,13 @@ class AIService: ObservableObject {
             }
             
             let models = dataArray.compactMap { $0["id"] as? String }
+            let freeModels = Self.freeModels(in: dataArray)
             await MainActor.run { 
+                self.freeOpenRouterModels = freeModels
                 self.openRouterModels = models.sorted()
                 self.saveOpenRouterModels() // Save to UserDefaults
-                if self.selectedProvider == .openRouter && self.currentModel == self.selectedProvider.defaultModel && !models.isEmpty {
-                    self.selectModel(models.sorted().first!)
+                if self.selectedProvider == .openRouter, let model = Self.replacement(for: self.currentModel, in: models) {
+                    self.selectModel(model)
                 }
                 self.objectWillChange.send()
             }

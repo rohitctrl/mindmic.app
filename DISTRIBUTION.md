@@ -107,8 +107,8 @@ After enrolling in Apple Developer Program, you'll need to:
    - Validate XML structure
 
 3. **Update Website**
-   - Upload `appcast.xml` to your website
-   - Ensure URL matches `https://beingpax.github.io/mindmic/appcast.xml`
+   - Push `appcast.xml` to the `main` branch
+   - The app reads it from `https://raw.githubusercontent.com/rohitctrl/mindmic.app/main/appcast.xml`
    - Test the Sparkle update mechanism
 
 ## File Structure After Distribution

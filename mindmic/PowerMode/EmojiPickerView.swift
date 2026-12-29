@@ -6,14 +6,11 @@ struct EmojiPickerView: View {
     @Binding var isPresented: Bool
     @State private var newEmojiText: String = ""
     @State private var isAddingCustomEmoji: Bool = false
-    @FocusState private var isEmojiTextFieldFocused: Bool
     @State private var inputFeedbackMessage: String = ""
-    @State private var showingEmojiInUseAlert = false
-    @State private var emojiForAlert: String? = nil
     private let columns: [GridItem] = [GridItem(.adaptive(minimum: 44), spacing: 10)]
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(emojiManager.allEmojis, id: \.self) { emoji in
@@ -35,77 +32,45 @@ struct EmojiPickerView: View {
                         isAddingCustomEmoji.toggle()
                         newEmojiText = ""
                         inputFeedbackMessage = ""
-                        if isAddingCustomEmoji {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                isEmojiTextFieldFocused = true
-                            }
-                        }
                     }
                 }
             }
-            .frame(maxHeight: 200)
+            .inkScroll()
+            .frame(height: 260)
 
             if isAddingCustomEmoji {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        TextField("➕", text: $newEmojiText)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.title2)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 70)
-                            .focused($isEmojiTextFieldFocused)
-                            .onChange(of: newEmojiText) { _, newValue in
-                                inputFeedbackMessage = ""
-                                let cleaned = newValue.firstValidEmojiCharacter()
-                                if newEmojiText != cleaned {
-                                    newEmojiText = cleaned
-                                }
-                                if !newEmojiText.isEmpty && emojiManager.allEmojis.contains(newEmojiText) {
-                                    inputFeedbackMessage = "Emoji already exists!"
-                                } else if !newEmojiText.isEmpty && !newEmojiText.isValidEmoji {
-                                    inputFeedbackMessage = "Invalid emoji."
-                                } else {
-                                    inputFeedbackMessage = ""
-                                }
+                HStack(spacing: 8) {
+                    InkField("➕", text: $newEmojiText, startsFocused: true, width: 60, onSubmit: attemptAddCustomEmoji)
+                        .onChange(of: newEmojiText) { _, newValue in
+                            let cleaned = newValue.firstValidEmojiCharacter()
+                            if newEmojiText != cleaned {
+                                newEmojiText = cleaned
                             }
-                            .onSubmit(attemptAddCustomEmoji)
-
-                        Button("Add") {
-                            attemptAddCustomEmoji()
+                            inputFeedbackMessage = emojiManager.allEmojis.contains(newEmojiText) ? "Emoji already exists!" : ""
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(newEmojiText.isEmpty || !newEmojiText.isValidEmoji || emojiManager.allEmojis.contains(newEmojiText))
-
-                        Button("Cancel") {
-                            isAddingCustomEmoji = false
-                            newEmojiText = ""
-                            inputFeedbackMessage = ""
-                        }
-                        .buttonStyle(.bordered)
+                    InkButton("Add", height: 40, action: attemptAddCustomEmoji)
+                        .disabled(!newEmojiText.isValidEmoji || emojiManager.allEmojis.contains(newEmojiText))
+                    InkButton("Cancel", kind: .outlined, height: 40) {
+                        isAddingCustomEmoji = false
+                        newEmojiText = ""
+                        inputFeedbackMessage = ""
                     }
-                    if !inputFeedbackMessage.isEmpty {
-                        Text(inputFeedbackMessage)
-                            .font(.caption)
-                            .foregroundColor(inputFeedbackMessage == "Emoji already exists!" || inputFeedbackMessage == "Invalid emoji." ? .red : .secondary)
-                            .transition(.opacity)
-                    }
-                    Text("Tip: Use ⌃⌘Space for emoji picker.")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .padding(.top, 2)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 5)
+                Text("Tip: Use ⌃⌘Space for emoji picker.").inkNote()
+            }
+            if !inputFeedbackMessage.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    InkSymbol(.warning, size: 16)
+                    Text(inputFeedbackMessage)
+                        .ink(14, .semibold, line: 18)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        .padding()
-        .background(.regularMaterial)
-        .frame(minWidth: 260, idealWidth: 300, maxWidth: 320, minHeight: 150, idealHeight: 280, maxHeight: 350)
-        .alert("Emoji in Use", isPresented: $showingEmojiInUseAlert, presenting: emojiForAlert) { emojiStr in
-            Button("OK", role: .cancel) { }
-        } message: { emojiStr in
-            Text("The emoji \"\(emojiStr)\" is currently used by one or more Power Modes and cannot be removed.")
-        }
+        .padding(18)
+        .frame(width: 300)
+        .foregroundStyle(Ink.ink)
+        .background(Ink.paper.scaleEffect(1.5))
     }
 
     private func attemptAddCustomEmoji() {
@@ -137,13 +102,10 @@ struct EmojiPickerView: View {
         guard emojiManager.isCustomEmoji(emojiToRemove) else { return }
 
         if PowerModeManager.shared.isEmojiInUse(emojiToRemove) {
-            emojiForAlert = emojiToRemove
-            showingEmojiInUseAlert = true
+            inputFeedbackMessage = "The emoji \"\(emojiToRemove)\" is currently used by one or more Power Modes and cannot be removed."
         } else {
-            if emojiManager.removeCustomEmoji(emojiToRemove) {
-                if selectedEmoji == emojiToRemove {
-                }
-            }
+            _ = emojiManager.removeCustomEmoji(emojiToRemove)
+            inputFeedbackMessage = ""
         }
     }
 }
@@ -156,33 +118,17 @@ private struct EmojiButton: View {
     let selectAction: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Button(action: selectAction) {
-                Text(emoji)
-                    .font(.largeTitle) 
-                    .frame(width: 44, height: 44)
-                    .background(
-                        Circle()
-                            .fill(isSelected ? Color.accentColor.opacity(0.25) : Color.clear)
-                    )
-                    .overlay( 
-                        Circle()
-                            .strokeBorder(isSelected ? Color.accentColor : Color.gray.opacity(0.3), lineWidth: isSelected ? 2 : 1)
-                    )
-            }
-            .buttonStyle(.plain) 
-
-            if isCustom {
-                Button(action: removeAction) {
-                    Image(systemName: "xmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, Color.red)
-                        .font(.caption2)
-                        .background(Circle().fill(Color.white.opacity(0.8)))
-                }
-                .buttonStyle(.borderless) 
-                .offset(x: 6, y: -6)
-            }
+        Button(action: selectAction) {
+            Text(emoji)
+                .font(.system(size: 24))
+                .frame(width: 44, height: 44)
+                .background(isSelected ? Ink.pink : .clear)
+                .overlay { Rectangle().strokeBorder(isSelected ? Ink.ink : Ink.line, lineWidth: isSelected ? 2 : 1) }
+        }
+        .buttonStyle(InkBareStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay(alignment: .topTrailing) {
+            if isCustom { InkCornerCross(name: "Remove \(emoji)", size: 16, action: removeAction) }
         }
     }
 }
@@ -192,21 +138,12 @@ private struct AddEmojiButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("Add Emoji", systemImage: "plus.circle.fill")
-                .font(.title2)
-                .labelStyle(.iconOnly)
-                .foregroundColor(.accentColor)
+            InkSymbol(.plus, size: 20)
                 .frame(width: 44, height: 44)
-                .background(
-                    Circle()
-                        .fill(Color.secondary.opacity(0.1))
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.gray.opacity(0.3), lineWidth: 1)
-                )
+                .overlay { Rectangle().inset(by: 1).stroke(Ink.ink, style: StrokeStyle(lineWidth: 2, dash: [5, 4])) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(InkBareStyle())
+        .accessibilityLabel("Add Emoji")
         .help("Add custom emoji")
     }
 }

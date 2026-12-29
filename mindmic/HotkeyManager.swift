@@ -9,6 +9,8 @@ extension KeyboardShortcuts.Name {
     static let pasteLastTranscription = Self("pasteLastTranscription")
     static let pasteLastEnhancement = Self("pasteLastEnhancement")
     static let retryLastTranscription = Self("retryLastTranscription")
+    static let quickHistory = Self("quickHistory")
+    static let askAssistant = Self("askAssistant")
 }
 
 @MainActor
@@ -39,6 +41,19 @@ class HotkeyManager: ObservableObject {
             UserDefaults.standard.set(middleClickActivationDelay, forKey: "middleClickActivationDelay")
         }
     }
+    
+    /// Which mouse button starts a recording, counted from 0 as macOS does. 2 is the middle one.
+    @Published var mouseButton: Int {
+        didSet { UserDefaults.standard.set(mouseButton, forKey: "mouseShortcutButton") }
+    }
+    /// The hotkey has to be tapped twice to start a recording. One tap still stops it.
+    @Published var needsDoubleTap: Bool {
+        didSet {
+            UserDefaults.standard.set(needsDoubleTap, forKey: DoubleTap.settingKey)
+            setupHotkeyMonitoring()
+        }
+    }
+    private var doubleTap = DoubleTap()
     
     private var whisperState: WhisperState
     private var miniRecorderShortcutManager: MiniRecorderShortcutManager
@@ -78,7 +93,6 @@ class HotkeyManager: ObservableObject {
         case rightOption = "rightOption"
         case leftOption = "leftOption"
         case leftControl = "leftControl" 
-        case rightControl = "rightControl"
         case fn = "fn"
         case rightCommand = "rightCommand"
         case rightShift = "rightShift"
@@ -90,7 +104,6 @@ class HotkeyManager: ObservableObject {
             case .rightOption: return "Right Option (⌥)"
             case .leftOption: return "Left Option (⌥)"
             case .leftControl: return "Left Control (⌃)"
-            case .rightControl: return "Right Control (⌃)"
             case .fn: return "Fn"
             case .rightCommand: return "Right Command (⌘)"
             case .rightShift: return "Right Shift (⇧)"
@@ -103,7 +116,6 @@ class HotkeyManager: ObservableObject {
             case .rightOption: return 0x3D
             case .leftOption: return 0x3A
             case .leftControl: return 0x3B
-            case .rightControl: return 0x3E
             case .fn: return 0x3F
             case .rightCommand: return 0x36
             case .rightShift: return 0x3C
@@ -123,6 +135,8 @@ class HotkeyManager: ObservableObject {
         self.isMiddleClickToggleEnabled = UserDefaults.standard.bool(forKey: "isMiddleClickToggleEnabled")
         let storedDelay = UserDefaults.standard.integer(forKey: "middleClickActivationDelay")
         self.middleClickActivationDelay = storedDelay > 0 ? storedDelay : 200
+        self.mouseButton = max(2, UserDefaults.standard.integer(forKey: "mouseShortcutButton"))
+        self.needsDoubleTap = UserDefaults.standard.bool(forKey: DoubleTap.settingKey)
         
         self.whisperState = whisperState
         self.miniRecorderShortcutManager = MiniRecorderShortcutManager(whisperState: whisperState)
@@ -138,6 +152,20 @@ class HotkeyManager: ObservableObject {
             guard let self = self else { return }
             Task { @MainActor in
                 LastTranscriptionService.pasteLastEnhancement(from: self.whisperState.modelContext)
+            }
+        }
+
+        KeyboardShortcuts.onKeyUp(for: .quickHistory) { [weak self] in
+            guard let self = self else { return }
+            Task { @MainActor in
+                QuickHistory.shared.toggle(context: self.whisperState.modelContext)
+            }
+        }
+
+        KeyboardShortcuts.onKeyUp(for: .askAssistant) { [weak self] in
+            guard let self = self else { return }
+            Task { @MainActor in
+                Assistant.shared.speak(self.whisperState)
             }
         }
 
@@ -166,14 +194,16 @@ class HotkeyManager: ObservableObject {
         // Only set up if at least one hotkey is a modifier key
         guard (selectedHotkey1.isModifierKey && selectedHotkey1 != .none) || (selectedHotkey2.isModifierKey && selectedHotkey2 != .none) else { return }
 
-        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+        // Other keys only matter for telling a shortcut from a tap.
+        let events: NSEvent.EventTypeMask = needsDoubleTap ? [.flagsChanged, .keyDown] : .flagsChanged
+        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
             guard let self = self else { return }
             Task { @MainActor in
                 await self.handleModifierKeyEvent(event)
             }
         }
         
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
             guard let self = self else { return event }
             Task { @MainActor in
                 await self.handleModifierKeyEvent(event)
@@ -187,7 +217,7 @@ class HotkeyManager: ObservableObject {
 
         // Mouse Down
         let downMonitor = NSEvent.addGlobalMonitorForEvents(matching: .otherMouseDown) { [weak self] event in
-            guard let self = self, event.buttonNumber == 2 else { return }
+            guard let self = self, event.buttonNumber == self.mouseButton else { return }
 
             self.middleClickTask?.cancel()
             self.middleClickTask = Task {
@@ -209,7 +239,7 @@ class HotkeyManager: ObservableObject {
 
         // Mouse Up
         let upMonitor = NSEvent.addGlobalMonitorForEvents(matching: .otherMouseUp) { [weak self] event in
-            guard let self = self, event.buttonNumber == 2 else { return }
+            guard let self = self, event.buttonNumber == self.mouseButton else { return }
             self.middleClickTask?.cancel()
         }
 
@@ -269,6 +299,10 @@ class HotkeyManager: ObservableObject {
     }
     
     private func handleModifierKeyEvent(_ event: NSEvent) async {
+        if event.type == .keyDown {
+            doubleTap.reset()
+            return
+        }
         let keycode = event.keyCode
         let flags = event.modifierFlags
         
@@ -289,7 +323,7 @@ class HotkeyManager: ObservableObject {
         switch hotkey {
         case .rightOption, .leftOption:
             isKeyPressed = flags.contains(.option)
-        case .leftControl, .rightControl:
+        case .leftControl:
             isKeyPressed = flags.contains(.control)
         case .fn:
             isKeyPressed = flags.contains(.function)
@@ -321,10 +355,19 @@ class HotkeyManager: ObservableObject {
         currentKeyState = isKeyPressed
         
         if isKeyPressed {
+            // Hands-free ends when the recording was cancelled some other way.
+            if !whisperState.isMiniRecorderVisible { isHandsFreeMode = false }
+            
+            if needsDoubleTap, !whisperState.isMiniRecorderVisible, !doubleTap.press(at: Date()) {
+                keyPressStartTime = nil
+                return
+            }
             keyPressStartTime = Date()
             
             if isHandsFreeMode {
                 isHandsFreeMode = false
+                // Letting go after this press does not begin hands-free again.
+                keyPressStartTime = nil
                 Task { @MainActor in
                     guard canProcessHotkeyAction else { return }
                     await whisperState.handleToggleMiniRecorder()
@@ -340,6 +383,7 @@ class HotkeyManager: ObservableObject {
             }
         } else {
             let now = Date()
+            doubleTap.release(at: now)
             
             if let startTime = keyPressStartTime {
                 let pressDuration = now.timeIntervalSince(startTime)

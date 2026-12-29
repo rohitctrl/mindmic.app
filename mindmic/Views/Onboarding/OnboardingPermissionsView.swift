@@ -1,501 +1,173 @@
-import SwiftUI
-import AVFoundation
-import AppKit
+import CoreAudio
 import KeyboardShortcuts
+import SwiftUI
 
-struct OnboardingPermission: Identifiable {
-    let id = UUID()
-    let title: String
-    let description: String
-    let icon: String
-    let type: PermissionType
-    
-    enum PermissionType {
-        case microphone
-        case audioDeviceSelection
-        case accessibility
-        case screenRecording
-        case keyboardShortcut
-        
-        var systemName: String {
-            switch self {
-            case .microphone: return "mic"
-            case .audioDeviceSelection: return "headphones"
-            case .accessibility: return "accessibility"
-            case .screenRecording: return "rectangle.inset.filled.and.person.filled"
-            case .keyboardShortcut: return "keyboard"
+/// Chooses the microphone, once the app may use it.
+struct OnboardingMicrophonePicker: View {
+    @ObservedObject var devices: AudioDeviceManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if devices.availableDevices.isEmpty {
+                HStack(spacing: 10) {
+                    InkSymbol(.mic, size: 18)
+                    Text("No microphones found").inkLabel()
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                InkPicker(title: "Microphone", value: name, selection: selection, width: 340, height: 48, options: devices.availableDevices.map { InkOption($0.id, $0.name) })
+                Text("Your Mac's own microphone gives the best results.").inkNote()
             }
+        }
+        .onAppear(perform: chooseDevice)
+        .onChange(of: devices.availableDevices.map(\.id)) { chooseDevice() }
+    }
+
+    private var name: String {
+        devices.availableDevices.first { $0.id == devices.selectedDeviceID }?.name ?? "Select Device"
+    }
+
+    private var selection: Binding<AudioDeviceID?> {
+        Binding { devices.selectedDeviceID } set: { id in
+            if let id { select(id) }
+        }
+    }
+
+    private func select(_ id: AudioDeviceID) {
+        devices.selectDevice(id: id)
+        devices.selectInputMode(.custom)
+    }
+
+    static func firstChoice(of devices: [(id: AudioDeviceID, uid: String, name: String)]) -> AudioDeviceID? {
+        let builtIn = devices.first { device in
+            // Its name differs from Mac to Mac, its ID does not.
+            let name = device.name.lowercased()
+            return device.uid.hasPrefix("BuiltIn") || name.contains("built-in") || name.contains("internal")
+        }
+        return (builtIn ?? devices.first)?.id
+    }
+
+    /// Starts with the built-in microphone, or with the first one there is.
+    private func chooseDevice() {
+        guard devices.selectedDeviceID == nil else { return }
+        if let id = Self.firstChoice(of: devices.availableDevices) {
+            select(id)
+        } else {
+            devices.selectInputMode(.systemDefault)
         }
     }
 }
 
-struct OnboardingPermissionsView: View {
-    @Binding var hasCompletedOnboarding: Bool
-    @EnvironmentObject private var hotkeyManager: HotkeyManager
-    @ObservedObject private var audioDeviceManager = AudioDeviceManager.shared
-    @State private var currentPermissionIndex = 0
-    @State private var permissionStates: [Bool] = [false, false, false, false, false]
-    @State private var showAnimation = false
-    @State private var scale: CGFloat = 0.8
-    @State private var opacity: CGFloat = 0
-    @State private var showModelDownload = false
-    
-    private let permissions: [OnboardingPermission] = [
-        OnboardingPermission(
-            title: "Microphone Access",
-            description: "Enable your microphone to start speaking and converting your voice to text instantly.",
-            icon: "waveform",
-            type: .microphone
-        ),
-        OnboardingPermission(
-            title: "Microphone Selection",
-            description: "Select the audio input device you want to use with Mindmic.",
-            icon: "headphones",
-            type: .audioDeviceSelection
-        ),
-        OnboardingPermission(
-            title: "Accessibility Access",
-            description: "Allow Mindmic to help you type anywhere in your Mac.",
-            icon: "accessibility",
-            type: .accessibility
-        ),
-        OnboardingPermission(
-            title: "Screen Recording",
-            description: "This helps to improve the accuracy of transcription.",
-            icon: "rectangle.inset.filled.and.person.filled",
-            type: .screenRecording
-        ),
-        OnboardingPermission(
-            title: "Keyboard Shortcut",
-            description: "Set up a keyboard shortcut to quickly access Mindmic from anywhere.",
-            icon: "keyboard",
-            type: .keyboardShortcut
-        )
-    ]
-    
+struct OnboardingAccessNote: View {
     var body: some View {
-        ZStack {
-            GeometryReader { geometry in
-                ZStack {
-                    // Reusable background
-                    OnboardingBackgroundView()
-                    
-                    VStack(spacing: 40) {
-                        // Progress indicator
-                        HStack(spacing: 8) {
-                            ForEach(0..<permissions.count, id: \.self) { index in
-                                Circle()
-                                    .fill(index <= currentPermissionIndex ? Color.accentColor : Color.white.opacity(0.1))
-                                    .frame(width: 8, height: 8)
-                                    .scaleEffect(index == currentPermissionIndex ? 1.2 : 1.0)
-                                    .animation(.spring(response: 0.3, dampingFraction: 0.7), value: currentPermissionIndex)
-                            }
+        HStack(spacing: 10) {
+            InkSymbol(.tick, size: 18, weight: 2.6)
+                .foregroundStyle(Ink.onGreen)
+                .frame(width: 32, height: 32)
+                .background(Ink.green)
+            Text("Access is on").ink(18, .semibold, line: 25)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Six keys to choose from, and a wide one that records a shortcut of your own.
+struct OnboardingShortcutPanel: View {
+    @ObservedObject var hotkeyManager: HotkeyManager
+    @State private var custom = Self.customShortcut
+    @State private var isRecording = false
+
+    /// The recorded shortcut as text, such as "⌥Space". Empty if there is none.
+    static var customShortcut: String {
+        KeyboardShortcuts.getShortcut(for: .toggleMiniRecorder).map { "\($0)" } ?? ""
+    }
+
+    var body: some View {
+        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                ForEach(Self.keys.prefix(4), id: \.self, content: keyTile)
+            }
+            GridRow {
+                ForEach(Self.keys.dropFirst(4), id: \.self, content: keyTile)
+                customTile.gridCellColumns(2)
+            }
+        }
+        .frame(maxWidth: 420)
+    }
+
+    private static let keys = HotkeyManager.HotkeyOption.allCases.filter(\.isModifierKey)
+
+    private func keyTile(_ option: HotkeyManager.HotkeyOption) -> some View {
+        Button { hotkeyManager.selectedHotkey1 = option } label: {
+            KeyTile(name: OnboardingKey.name(for: option.displayName), isOn: hotkeyManager.selectedHotkey1 == option) {
+                Text(OnboardingKey.sign(for: option.displayName))
+            }
+        }
+        .buttonStyle(InkBareStyle())
+        .accessibilityLabel(OnboardingKey.name(for: option.displayName))
+        .accessibilityAddTraits(hotkeyManager.selectedHotkey1 == option ? .isSelected : [])
+    }
+
+    private var isCustom: Bool { hotkeyManager.selectedHotkey1 == .custom }
+
+    @ViewBuilder
+    private var customTile: some View {
+        let tile = KeyTile(name: isRecording ? "Press Shortcut" : "Custom", isOn: isCustom || isRecording) {
+            if isRecording || custom.isEmpty {
+                InkSymbol(isRecording ? .keys : .plus, size: 18)
+            } else {
+                Text(custom)
+            }
+        }
+        if custom.isEmpty || isCustom {
+            // A click records. The key counts as chosen once there is a shortcut.
+            tile
+                .accessibilityHidden(true)
+                .overlay {
+                    InvisibleRecorder(title: "Custom", name: .toggleMiniRecorder) { shortcut in
+                        custom = Self.customShortcut
+                        if shortcut != nil {
+                            hotkeyManager.selectedHotkey1 = .custom
+                        } else {
+                            hotkeyManager.objectWillChange.send()
+                            hotkeyManager.updateShortcutStatus()
                         }
-                        .padding(.top, 40)
-                        
-                        // Current permission card
-                        VStack(spacing: 30) {
-                            // Permission icon
-                            ZStack {
-                                Circle()
-                                    .fill(Color.accentColor.opacity(0.1))
-                                    .frame(width: 100, height: 100)
-                                
-                                if permissionStates[currentPermissionIndex] {
-                                    Image(systemName: "checkmark.seal.fill")
-                                        .font(.system(size: 50))
-                                        .foregroundColor(.accentColor)
-                                        .transition(.scale.combined(with: .opacity))
-                                } else {
-                                    Image(systemName: permissions[currentPermissionIndex].icon)
-                                        .font(.system(size: 40))
-                                        .foregroundColor(.accentColor)
-                                }
-                            }
-                            .scaleEffect(scale)
-                            .opacity(opacity)
-                            
-                            // Permission text
-                            VStack(spacing: 12) {
-                                HStack(spacing: 8) {
-                                    Text(permissions[currentPermissionIndex].title)
-                                        .font(.title2)
-                                        .fontWeight(.bold)
-                                        .foregroundColor(.white)
-                                    
-                                    if permissions[currentPermissionIndex].type == .screenRecording {
-                                        InfoTip(
-                                            title: "Screen Recording Access",
-                                            message: "Mindmic captures on-screen text to understand the context of your voice input, which significantly improves transcription accuracy. Your privacy is important: this data is processed locally and is not stored.",
-                                            learnMoreURL: "https://tryMindmic.com/docs/contextual-awareness"
-                                        )
-                                    }
-                                }
-                                
-                                Text(permissions[currentPermissionIndex].description)
-                                    .font(.body)
-                                    .foregroundColor(.white.opacity(0.7))
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal)
-                            }
-                            .scaleEffect(scale)
-                            .opacity(opacity)
-                            
-                            // Audio device selection (only shown for audio device selection step)
-                            if permissions[currentPermissionIndex].type == .audioDeviceSelection {
-                                VStack(spacing: 20) {
-                                    if audioDeviceManager.availableDevices.isEmpty {
-                                        VStack(spacing: 12) {
-                                            Image(systemName: "mic.slash.circle.fill")
-                                                .font(.system(size: 36))
-                                                .symbolRenderingMode(.hierarchical)
-                                                .foregroundStyle(.secondary)
-                                            
-                                            Text("No microphones found")
-                                                .font(.subheadline)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .padding()
-                                    } else {
-                                        styledPicker(
-                                            label: "Microphone:",
-                                            selectedValue: audioDeviceManager.selectedDeviceID ?? 0,
-                                            displayValue: audioDeviceManager.availableDevices.first { $0.id == audioDeviceManager.selectedDeviceID }?.name ?? "Select Device",
-                                            options: audioDeviceManager.availableDevices.map { $0.id },
-                                            optionDisplayName: { deviceId in
-                                                audioDeviceManager.availableDevices.first { $0.id == deviceId }?.name ?? "Unknown Device"
-                                            },
-                                            onSelection: { deviceId in
-                                                audioDeviceManager.selectDevice(id: deviceId)
-                                                audioDeviceManager.selectInputMode(.custom)
-                                                withAnimation {
-                                                    permissionStates[currentPermissionIndex] = true
-                                                    showAnimation = true
-                                                }
-                                            }
-                                        )
-                                        .onAppear {
-                                            // Auto-select built-in microphone if no device is selected
-                                            if audioDeviceManager.selectedDeviceID == nil && !audioDeviceManager.availableDevices.isEmpty {
-                                                let builtInDevice = audioDeviceManager.availableDevices.first { device in
-                                                    device.name.lowercased().contains("built-in") || 
-                                                    device.name.lowercased().contains("internal")
-                                                }
-                                                let deviceToSelect = builtInDevice ?? audioDeviceManager.availableDevices.first
-                                                if let device = deviceToSelect {
-                                                    audioDeviceManager.selectDevice(id: device.id)
-                                                    audioDeviceManager.selectInputMode(.custom)
-                                                    withAnimation {
-                                                        permissionStates[currentPermissionIndex] = true
-                                                        showAnimation = true
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    
-                                    Text("For best results, using your Mac's built-in microphone is recommended.")
-                                        .font(.caption)
-                                        .foregroundColor(.white.opacity(0.7))
-                                        .multilineTextAlignment(.center)
-                                        .padding(.horizontal)
-                                }
-                                .scaleEffect(scale)
-                                .opacity(opacity)
-                            }
-                            
-                            // Keyboard shortcut recorder (only shown for keyboard shortcut step)
-                            if permissions[currentPermissionIndex].type == .keyboardShortcut {
-                                hotkeyView(
-                                    binding: $hotkeyManager.selectedHotkey1,
-                                    shortcutName: .toggleMiniRecorder
-                                ) { isConfigured in
-                                    withAnimation {
-                                        permissionStates[currentPermissionIndex] = isConfigured
-                                        showAnimation = isConfigured
-                                    }
-                                }
-                                .scaleEffect(scale)
-                                .opacity(opacity)
-                            }
-                        }
-                        .frame(maxWidth: 400)
-                        .padding(.vertical, 40)
-                        
-                        // Action buttons
-                        VStack(spacing: 16) {
-                            Button(action: requestPermission) {
-                                Text(getButtonTitle())
-                                    .font(.headline)
-                                    .foregroundColor(.white)
-                                    .frame(width: 200, height: 50)
-                                    .background(Color.accentColor)
-                                    .cornerRadius(25)
-                            }
-                            .buttonStyle(ScaleButtonStyle())
-                            
-                            if !permissionStates[currentPermissionIndex] && 
-                               permissions[currentPermissionIndex].type != .keyboardShortcut &&
-                               permissions[currentPermissionIndex].type != .audioDeviceSelection {
-                                SkipButton(text: "Skip for now") {
-                                    moveToNext()
-                                }
-                            }
-                        }
-                        .opacity(opacity)
-                    }
-                    .padding()
-                }
-            }
-            
-            if showModelDownload {
-                OnboardingModelDownloadView(hasCompletedOnboarding: $hasCompletedOnboarding)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        .onAppear {
-            checkExistingPermissions()
-            animateIn()
-            // Ensure audio devices are loaded
-            audioDeviceManager.loadAvailableDevices()
-        }
-    }
-    
-    private func animateIn() {
-        withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) {
-            scale = 1
-            opacity = 1
-        }
-    }
-    
-    private func resetAnimation() {
-        scale = 0.8
-        opacity = 0
-        animateIn()
-    }
-    
-    private func checkExistingPermissions() {
-        // Check microphone permission
-        permissionStates[0] = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        
-        // Check if device is selected or system default mode is being used
-        permissionStates[1] = audioDeviceManager.selectedDeviceID != nil || audioDeviceManager.inputMode == .systemDefault
-        
-        // Check accessibility permission
-        permissionStates[2] = AXIsProcessTrusted()
-        
-        // Check screen recording permission
-        permissionStates[3] = CGPreflightScreenCaptureAccess()
-        
-        // Check keyboard shortcut
-        permissionStates[4] = hotkeyManager.isShortcutConfigured
-    }
-    
-    private func requestPermission() {
-        if permissionStates[currentPermissionIndex] {
-            moveToNext()
-            return
-        }
-        
-        switch permissions[currentPermissionIndex].type {
-        case .microphone:
-            AVCaptureDevice.requestAccess(for: .audio) { granted in
-                DispatchQueue.main.async {
-                    self.permissionStates[self.currentPermissionIndex] = granted
-                    if granted {
-                        withAnimation {
-                            self.showAnimation = true
-                        }
-                        self.audioDeviceManager.loadAvailableDevices()
+                    } onRecording: { isActive in
+                        if isRecording != isActive { isRecording = isActive }
                     }
                 }
-            }
-            
-        case .audioDeviceSelection:
-            audioDeviceManager.loadAvailableDevices()
-            
-            if audioDeviceManager.availableDevices.isEmpty {
-                audioDeviceManager.selectInputMode(.systemDefault)
-                withAnimation {
-                    permissionStates[currentPermissionIndex] = true
-                    showAnimation = true
-                }
-                moveToNext()
-                return
-            }
-            
-            // If no device is selected yet, auto-select the built-in microphone or first available device
-            if audioDeviceManager.selectedDeviceID == nil {
-                let builtInDevice = audioDeviceManager.availableDevices.first { device in
-                    device.name.lowercased().contains("built-in") || 
-                    device.name.lowercased().contains("internal")
-                }
-                
-                let deviceToSelect = builtInDevice ?? audioDeviceManager.availableDevices.first
-                
-                if let device = deviceToSelect {
-                    audioDeviceManager.selectDevice(id: device.id)
-                    audioDeviceManager.selectInputMode(.custom)
-                    withAnimation {
-                        permissionStates[currentPermissionIndex] = true
-                        showAnimation = true
-                    }
-                }
-            }
-            moveToNext()
-            
-        case .accessibility:
-            let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-            AXIsProcessTrustedWithOptions(options)
-            
-            // Start checking for permission status
-            Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
-                if AXIsProcessTrusted() {
-                    timer.invalidate()
-                    permissionStates[currentPermissionIndex] = true
-                    withAnimation {
-                        showAnimation = true
-                    }
-                }
-            }
-            
-        case .screenRecording:
-            // First try to request permission programmatically
-            CGRequestScreenCaptureAccess()
-            
-            // Also open system preferences as fallback
-            if let prefpaneURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                NSWorkspace.shared.open(prefpaneURL)
-            }
-            
-            // Start checking for permission status
-            Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
-                if CGPreflightScreenCaptureAccess() {
-                    timer.invalidate()
-                    permissionStates[currentPermissionIndex] = true
-                    withAnimation {
-                        showAnimation = true
-                    }
-                }
-            }
-            
-        case .keyboardShortcut:
-            // The keyboard shortcut is handled by the KeyboardShortcuts.Recorder
-            break
-        }
-    }
-    
-    private func moveToNext() {
-        if currentPermissionIndex < permissions.count - 1 {
-            withAnimation {
-                currentPermissionIndex += 1
-                resetAnimation()
-            }
         } else {
-            withAnimation {
-                showModelDownload = true
-            }
-        }
-    }
-    
-    private func getButtonTitle() -> String {
-        switch permissions[currentPermissionIndex].type {
-        case .keyboardShortcut:
-            return permissionStates[currentPermissionIndex] ? "Continue" : "Set Shortcut"
-        case .audioDeviceSelection:
-            return "Continue"
-        default:
-            return permissionStates[currentPermissionIndex] ? "Continue" : "Enable Access"
+            Button { hotkeyManager.selectedHotkey1 = .custom } label: { tile }
+                .buttonStyle(InkBareStyle())
+                .accessibilityLabel("Custom, \(custom)")
         }
     }
 
-    @ViewBuilder
-    private func styledPicker<T: Hashable>(
-        label: String,
-        selectedValue: T,
-        displayValue: String,
-        options: [T],
-        optionDisplayName: @escaping (T) -> String,
-        onSelection: @escaping (T) -> Void
-    ) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                Spacer()
-                
-                Text(label)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.white.opacity(0.8))
-                
-                Menu {
-                    ForEach(options, id: \.self) { option in
-                        Button(action: {
-                            onSelection(option)
-                        }) {
-                            HStack {
-                                Text(optionDisplayName(option))
-                                if selectedValue == option {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(displayValue)
-                            .foregroundColor(.white)
-                            .font(.system(size: 16, weight: .medium))
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 12))
-                            .foregroundColor(.white.opacity(0.6))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Color.white.opacity(0.1))
-                    .cornerRadius(10)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
-                    )
-                }
-                .menuStyle(.borderlessButton)
-                
-                Spacer()
-            }
-        }
-        .padding()
-        .background(Color.white.opacity(0.05))
-        .cornerRadius(12)
-    }
+    private struct KeyTile<Sign: View>: View {
+        let name: String
+        let isOn: Bool
+        @ViewBuilder let sign: Sign
+        @State private var isHovered = false
 
-    @ViewBuilder
-    private func hotkeyView(
-        binding: Binding<HotkeyManager.HotkeyOption>,
-        shortcutName: KeyboardShortcuts.Name,
-        onConfigured: @escaping (Bool) -> Void
-    ) -> some View {
-        VStack(spacing: 16) {
-            styledPicker(
-                label: "Shortcut:",
-                selectedValue: binding.wrappedValue,
-                displayValue: binding.wrappedValue.displayName,
-                options: HotkeyManager.HotkeyOption.allCases.filter { $0 != .none && $0 != .custom },
-                optionDisplayName: { $0.displayName },
-                onSelection: { option in
-                    binding.wrappedValue = option
-                    onConfigured(option.isModifierKey)
-                }
-            )
-
-            if binding.wrappedValue == .custom {
-                KeyboardShortcuts.Recorder(for: shortcutName) { newShortcut in
-                    onConfigured(newShortcut != nil)
-                }
-                .controlSize(.large)
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                sign
+                    .font(InkFont.font(18, .medium))
+                    .frame(height: 20)
+                Spacer(minLength: 0)
+                Text(name).font(InkFont.font(12)).tracking(-0.2)
             }
-        }
-        .onChange(of: binding.wrappedValue) { newValue in
-            onConfigured(newValue != .none)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.leading, 9)
+            .padding(.trailing, 4)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 76)
+            .foregroundStyle(isOn || isHovered ? Ink.onPink : Ink.ink)
+            .background(isOn ? Ink.pink : isHovered ? Ink.pink.opacity(0.45) : Ink.paper)
+            .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+            .onHover { isHovered = $0 }
         }
     }
 }

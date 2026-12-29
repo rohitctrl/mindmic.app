@@ -13,6 +13,7 @@ struct TranscriptionCard: View {
     let isSelected: Bool
     let onDelete: () -> Void
     let onToggleSelection: () -> Void
+    let onToggleExpansion: () -> Void
 
     @State private var selectedTab: ContentTab = .original
 
@@ -57,213 +58,177 @@ struct TranscriptionCard: View {
         }
     }
 
-    private var originalContentView: some View {
-        Text(transcription.text)
-            .font(.system(size: 15, weight: .regular, design: .default))
-            .lineSpacing(2)
-            .textSelection(.enabled)
-    }
-
-    private func enhancedContentView(_ enhancedText: String) -> some View {
-        Text(enhancedText)
-            .font(.system(size: 15, weight: .regular, design: .default))
-            .lineSpacing(2)
+    private func contentView(_ text: String) -> some View {
+        Text(text)
+            .ink(17, line: 24)
             .textSelection(.enabled)
     }
 
     private var aiRequestContentView: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
 
             if let systemMsg = transcription.aiRequestSystemMessage, !systemMsg.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("System Prompt")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.secondary)
-                    Text(systemMsg)
-                        .font(.system(size: 13, weight: .regular, design: .monospaced))
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                }
+                requestPart("System Prompt", systemMsg)
             }
 
             if let userMsg = transcription.aiRequestUserMessage, !userMsg.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("User Message")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.secondary)
-                    Text(userMsg)
-                        .font(.system(size: 13, weight: .regular, design: .monospaced))
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                }
+                requestPart("User Message", userMsg)
             }
         }
     }
 
-    private struct TabButton: View {
-        let title: String
-        let isSelected: Bool
-        let action: () -> Void
-
-        var body: some View {
-            Button(action: action) {
-                Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundColor(isSelected ? .white : .secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(isSelected ? Color.accentColor.opacity(0.75) : Color.clear)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(isSelected ? Color.clear : Color.secondary.opacity(0.3), lineWidth: 1)
-                            )
-                            .contentShape(.capsule)
-                    )
-            }
-            .buttonStyle(.plain)
-            .animation(.easeInOut(duration: 0.2), value: isSelected)
+    private func requestPart(_ title: String, _ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InkRule.row
+            Text(title).inkCaption().padding(.top, 12)
+            Text(message)
+                .ink(15, line: 22)
+                .textSelection(.enabled)
+                .padding(.top, 3)
         }
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Toggle("", isOn: Binding(
+        HStack(alignment: .top, spacing: 16) {
+            Toggle(isOn: Binding(
                 get: { isSelected },
                 set: { _ in onToggleSelection() }
-            ))
-            .toggleStyle(CircularCheckboxStyle())
-            .labelsHidden()
+            )) { EmptyView() }
+            .toggleStyle(.inkCheckbox)
+            .accessibilityLabel("Select")
+            .padding(.top, 1)
             
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().year().hour().minute())
-                        .font(.system(size: 14, weight: .medium, design: .default))
-                        .foregroundColor(.secondary)
-                    Spacer()
+            VStack(alignment: .leading, spacing: 0) {
+                // A button, so that the keyboard and VoiceOver can open and close it too
+                Button(action: onToggleExpansion) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().year().hour().minute())
+                                .ink(15, .bold, tracking: -0.01, line: 22)
+                            Spacer()
 
-                    Text(formatTiming(transcription.duration))
-                        .font(.system(size: 14, weight: .medium, design: .default))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.blue.opacity(0.1))
-                        .foregroundColor(.blue)
-                        .cornerRadius(6)
+                            Text(formatTiming(transcription.duration))
+                                .ink(15, .semibold, tracking: -0.01, line: 22)
+                                .inkSoft()
+                        }
+
+                        if !isExpanded {
+                            Text(transcription.text)
+                                .inkBody()
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .padding(.top, 3)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(InkBareStyle())
+                .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 
                 if isExpanded {
-                    HStack(spacing: 4) {
-                        ForEach(availableTabs, id: \.self) { tab in
-                            TabButton(
-                                title: tab.rawValue,
-                                isSelected: selectedTab == tab,
-                                action: { selectedTab = tab }
-                            )
-                        }
-
-                        Spacer()
-
-                        AnimatedCopyButton(textToCopy: copyTextForCurrentTab)
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 4)
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            switch selectedTab {
-                            case .original:
-                                originalContentView
-                            case .enhanced:
-                                if let enhancedText = transcription.enhancedText {
-                                    enhancedContentView(enhancedText)
-                                }
-                            case .aiRequest:
-                                aiRequestContentView
-                            }
-                        }
-                        .padding(.vertical, 8)
-                    }
-                    .frame(maxHeight: 300)
-                    .cornerRadius(8)
-
-                    if hasAudioFile, let urlString = transcription.audioFileURL,
-                       let url = URL(string: urlString) {
-                        Divider()
-                            .padding(.vertical, 8)
-                        AudioPlayerView(url: url)
-                    }
-
-                    if hasMetadata {
-                        Divider()
-                            .padding(.vertical, 8)
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            if let powerModeValue = powerModeDisplay(
-                                name: transcription.powerModeName,
-                                emoji: transcription.powerModeEmoji
-                            ) {
-                                metadataRow(
-                                    icon: "bolt.fill",
-                                    label: "Power Mode",
-                                    value: powerModeValue
-                                )
-                            }
-                            metadataRow(icon: "hourglass", label: "Audio Duration", value: formatTiming(transcription.duration))
-                            if let modelName = transcription.transcriptionModelName {
-                                metadataRow(icon: "cpu.fill", label: "Transcription Model", value: modelName)
-                            }
-                            if let aiModel = transcription.aiEnhancementModelName {
-                                metadataRow(icon: "sparkles", label: "Enhancement Model", value: aiModel)
-                            }
-                            if let promptName = transcription.promptName {
-                                metadataRow(icon: "text.bubble.fill", label: "Prompt Used", value: promptName)
-                            }
-                            if let duration = transcription.transcriptionDuration {
-                                metadataRow(icon: "clock.fill", label: "Transcription Time", value: formatTiming(duration))
-                            }
-                            if let duration = transcription.enhancementDuration {
-                                metadataRow(icon: "clock.fill", label: "Enhancement Time", value: formatTiming(duration))
-                            }
-                        }
-                    }
-                } else {
-                    Text(transcription.text)
-                        .font(.system(size: 15, weight: .regular, design: .default))
-                        .lineLimit(2)
-                        .lineSpacing(2)
+                    expandedContent
                 }
             }
         }
-        .padding(16)
-        .background(CardBackground(isSelected: false))
-        .cornerRadius(12)
-        .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 2)
-        .contextMenu {
-            if let enhancedText = transcription.enhancedText {
-                Button {
-                    let _ = ClipboardManager.copyToClipboard(enhancedText)
-                } label: {
-                    Label("Copy Enhanced", systemImage: "doc.on.doc")
-                }
+        .foregroundStyle(Ink.ink)
+        .padding(.horizontal, 18)
+        .padding(.top, isExpanded ? 18 : 16)
+        .padding(.bottom, isExpanded ? 20 : 15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isExpanded ? Ink.paper : .clear)
+        .overlay(alignment: .top) {
+            if isExpanded {
+                Rectangle().strokeBorder(Ink.ink, lineWidth: 2)
+            } else {
+                InkRule.row.padding(.horizontal, 18)
             }
-
-            Button {
-                let _ = ClipboardManager.copyToClipboard(transcription.text)
-            } label: {
-                Label("Copy Original", systemImage: "doc.on.doc")
-            }
-
-            Button(role: .destructive) {
-                onDelete()
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
+        }
+        .contentShape(Rectangle())
+        .padding(.horizontal, 18)
+        // The frame of an open entry takes the place of the next entry's line.
+        .padding(.bottom, isExpanded ? -1 : 0)
+        .zIndex(isExpanded ? 1 : 0)
+        .inkContextMenu("Transcription", items: menuItems)
+        .accessibilityActions {
+            ForEach(menuItems(), id: \.title) { Button($0.title, action: $0.action) }
         }
         .onChange(of: isExpanded) { oldValue, newValue in
             if newValue {
                 selectedTab = .original
             }
+        }
+    }
+
+    private func menuItems() -> [InkMenuItem] {
+        var items = [
+            InkMenuItem("Copy Original", icon: .copy) { let _ = ClipboardManager.copyToClipboard(transcription.text) },
+            InkMenuItem("Delete", icon: .trash, action: onDelete),
+        ]
+        if let enhancedText = transcription.enhancedText {
+            items.insert(InkMenuItem("Copy Enhanced", icon: .copy) { let _ = ClipboardManager.copyToClipboard(enhancedText) }, at: 0)
+        }
+        return items
+    }
+
+    @ViewBuilder
+    private var expandedContent: some View {
+        HStack(spacing: 12) {
+            InkTabs(options: availableTabs.map { ($0, $0.rawValue) }, selection: $selectedTab)
+            Spacer(minLength: 0)
+            AnimatedCopyButton(textToCopy: copyTextForCurrentTab)
+        }
+        .padding(.vertical, 12)
+
+        ScrollView {
+            Group {
+                switch selectedTab {
+                case .original:
+                    contentView(transcription.text)
+                case .enhanced:
+                    if let enhancedText = transcription.enhancedText {
+                        contentView(enhancedText)
+                    }
+                case .aiRequest:
+                    aiRequestContentView
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .inkScroll()
+        .frame(maxHeight: 300)
+
+        if hasAudioFile, let urlString = transcription.audioFileURL,
+           let url = URL(string: urlString) {
+            AudioPlayerView(url: url)
+                .padding(.top, 16)
+        }
+
+        if hasMetadata {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 28), GridItem(.flexible())], spacing: 0) {
+                metadataRow(label: "Audio Duration", value: formatTiming(transcription.duration))
+                if let powerModeValue = powerModeDisplay(
+                    name: transcription.powerModeName,
+                    emoji: transcription.powerModeEmoji
+                ) {
+                    metadataRow(label: "Power Mode", value: powerModeValue)
+                }
+                if let modelName = transcription.transcriptionModelName {
+                    metadataRow(label: "Transcription Model", value: modelName)
+                }
+                if let duration = transcription.transcriptionDuration {
+                    metadataRow(label: "Transcription Time", value: formatTiming(duration))
+                }
+                if let aiModel = transcription.aiEnhancementModelName {
+                    metadataRow(label: "Enhancement Model", value: aiModel)
+                }
+                if let duration = transcription.enhancementDuration {
+                    metadataRow(label: "Enhancement Time", value: formatTiming(duration))
+                }
+                if let promptName = transcription.promptName {
+                    metadataRow(label: "Prompt Used", value: promptName)
+                }
+            }
+            .padding(.top, 14)
         }
     }
 
@@ -289,21 +254,21 @@ struct TranscriptionCard: View {
         return String(format: "%dm %.0fs", minutes, seconds)
     }
     
-    private func metadataRow(icon: String, label: String, value: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.secondary)
-                .frame(width: 20, alignment: .center)
-            
-            Text(label)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.primary)
-            Spacer()
-            Text(value)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.secondary)
+    private func metadataRow(label: String, value: String) -> some View {
+        VStack(spacing: 0) {
+            InkRule.row
+            HStack(spacing: 12) {
+                Text(label).ink(14, line: 20).inkSoft()
+                Spacer(minLength: 0)
+                Text(value)
+                    .ink(14, .bold, line: 20)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(value)
+            }
+            .frame(height: 31)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func powerModeDisplay(name: String?, emoji: String?) -> String? {

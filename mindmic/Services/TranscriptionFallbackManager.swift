@@ -115,27 +115,24 @@ class TranscriptionFallbackManager {
         })
     }
     
-    private func calculateOptimalSize(for text: String) -> CGSize {
+    func calculateOptimalSize(for text: String) -> CGSize {
         let minWidth: CGFloat = 280
         let maxWidth: CGFloat = 400
         let minHeight: CGFloat = 80
         let maxHeight: CGFloat = 300
-        let horizontalPadding: CGFloat = 48
-        let verticalPadding: CGFloat = 56
-        
-        let font = NSFont.systemFont(ofSize: 14, weight: .regular)
-        let textStorage = NSTextStorage(string: text, attributes: [.font: font])
-        let textContainer = NSTextContainer(size: CGSize(width: maxWidth - horizontalPadding, height: .greatestFiniteMagnitude))
-        let layoutManager = NSLayoutManager()
+        let surroundings = TranscriptionFallbackView.surroundings
+        // A few points to spare, so the editor never wraps a word that just fits.
+        let spare: CGFloat = 4
 
-        layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
+        let room = InkFont.room(
+            for: text,
+            size: TranscriptionFallbackView.textSize,
+            line: TranscriptionFallbackView.line,
+            width: maxWidth - surroundings.width - spare
+        )
         
-        layoutManager.glyphRange(for: textContainer)
-        let usedRect = layoutManager.usedRect(for: textContainer)
-        
-        let idealWidth = usedRect.width + horizontalPadding
-        let idealHeight = usedRect.height + verticalPadding
+        let idealWidth = room.width + surroundings.width + spare
+        let idealHeight = room.height + surroundings.height
         
         let finalWidth = min(maxWidth, max(minWidth, idealWidth))
         let finalHeight = min(maxHeight, max(minHeight, idealHeight))

@@ -96,6 +96,7 @@ import Foundation
             speed: 0.99,
             accuracy: 0.94,
             ramUsage: 0.8,
+            isExperimental: true,
             supportedLanguages: getLanguageDictionary(isMultilingual: false, provider: .parakeet)
         ),
         ParakeetModel(
@@ -106,6 +107,16 @@ import Foundation
             speed: 0.99,
             accuracy: 0.94,
             ramUsage: 0.8,
+            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .parakeet)
+        ),
+        ParakeetModel(
+            name: "parakeet-ultra",
+            displayName: "Parakeet Ultra",
+            description: "Parakeet V3, trained further by Moondream. Makes fewer mistakes in the same languages, and is a larger download.",
+            size: "633 MB",
+            speed: 0.99,
+            accuracy: 0.96,
+            ramUsage: 0.9,
             supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .parakeet)
         ),
         

@@ -45,25 +45,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // Stash URL when app cold-starts to avoid spawning a new window/tab
-    var pendingOpenFileURL: URL?
+    var pendingOpenFileURLs: [URL] = []
     
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first(where: { SupportedMedia.isSupported(url: $0) }) else {
-            return
-        }
+        let urls = urls.filter { SupportedMedia.isSupported(url: $0) }
+        guard !urls.isEmpty else { return }
         
         NSApp.activate(ignoringOtherApps: true)
         
         if NSApp.windows.isEmpty {
             // Cold start: do NOT create a window here to avoid extra window/tab.
             // Defer to SwiftUI’s WindowGroup-created ContentView and let it process this later.
-            pendingOpenFileURL = url
+            pendingOpenFileURLs += urls
         } else {
             // Running: focus current window and route in-place to Transcribe Audio
             NSApp.windows.first?.makeKeyAndOrderFront(nil)
             NotificationCenter.default.post(name: .navigateToDestination, object: nil, userInfo: ["destination": "Transcribe Audio"])
             DispatchQueue.main.async {
-                NotificationCenter.default.post(name: .openFileForTranscription, object: nil, userInfo: ["url": url])
+                for url in urls {
+                    NotificationCenter.default.post(name: .openFileForTranscription, object: nil, userInfo: ["url": url])
+                }
             }
         }
     }

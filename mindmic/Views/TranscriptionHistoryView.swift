@@ -64,90 +64,51 @@ struct TranscriptionHistoryView: View {
     
     var body: some View {
         ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                searchBar
-                
-                if displayedTranscriptions.isEmpty && !isLoading {
-                    emptyStateView
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 10) {
-                                ForEach(displayedTranscriptions) { transcription in
-                                    TranscriptionCard(
-                                        transcription: transcription,
-                                        isExpanded: expandedTranscription == transcription,
-                                        isSelected: selectedTranscriptions.contains(transcription),
-                                        onDelete: { deleteTranscription(transcription) },
-                                        onToggleSelection: { toggleSelection(transcription) }
-                                    )
-                                    .id(transcription) // Using the object as its own ID
-                                    .onTapGesture {
-                                        withAnimation(.easeInOut(duration: 0.25)) {
-                                            if expandedTranscription == transcription {
-                                                expandedTranscription = nil
-                                            } else {
-                                                expandedTranscription = transcription
-                                            }
-                                        }
-                                    }
-                                }
-                                
-                                if hasMoreContent {
-                                    Button(action: {
-                                        loadMoreContent()
-                                    }) {
-                                        HStack(spacing: 8) {
-                                            if isLoading {
-                                                ProgressView()
-                                                    .controlSize(.small)
-                                            }
-                                            Text(isLoading ? "Loading..." : "Load More")
-                                                .font(.system(size: 14, weight: .medium))
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 12)
-                                        .background(CardBackground(isSelected: false))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(isLoading)
-                                    .padding(.top, 12)
-                                }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        InkHeader("History", art: .sheets)
+                        
+                        // The search field stays on top while the entries scroll
+                        Section {
+                            if displayedTranscriptions.isEmpty && !isLoading {
+                                emptyStateView
+                            } else {
+                                entries
                             }
-                            .animation(.easeInOut(duration: 0.3), value: expandedTranscription)
-                            .padding(24)
-                            // Add bottom padding to ensure content is not hidden by the toolbar when visible
-                            .padding(.bottom, !selectedTranscriptions.isEmpty ? 60 : 0)
+                        } header: {
+                            searchBar
                         }
-                        .padding(.vertical, 16)
-                        .onChange(of: expandedTranscription) { old, new in
-                            if let transcription = new {
-                                proxy.scrollTo(transcription, anchor: nil)
-                            }
-                        }
+                    }
+                    // Add bottom padding to ensure content is not hidden by the toolbar when visible
+                    .padding(.bottom, selectedTranscriptions.isEmpty ? 32 : 104)
+                }
+                .inkScroll()
+                .onChange(of: expandedTranscription) { old, new in
+                    if let transcription = new {
+                        proxy.scrollTo(transcription, anchor: nil)
                     }
                 }
             }
-            .background(Color(NSColor.controlBackgroundColor))
             
             // Selection toolbar as an overlay
             if !selectedTranscriptions.isEmpty {
                 selectionToolbar
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .animation(.easeInOut(duration: 0.3), value: !selectedTranscriptions.isEmpty)
+                    .transition(.move(edge: .bottom))
             }
         }
-        .alert("Delete Selected Items?", isPresented: $showDeleteConfirmation) {
-            Button("Delete", role: .destructive) {
-                deleteSelectedTranscriptions()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This action cannot be undone. Are you sure you want to delete \(selectedTranscriptions.count) item\(selectedTranscriptions.count == 1 ? "" : "s")?")
-        }
-        .sheet(isPresented: $showAnalysisView) {
+        .animation(.easeInOut(duration: 0.2), value: selectedTranscriptions.isEmpty)
+        .background(Ink.paper)
+        .clipped()
+        .inkAlert(
+            "Delete Selected Items?",
+            message: "This action cannot be undone. Are you sure you want to delete \(selectedTranscriptions.count) item\(selectedTranscriptions.count == 1 ? "" : "s")?",
+            isPresented: $showDeleteConfirmation,
+            actions: [.cancel, InkAlertAction("Delete", .destructive, icon: .trash) { deleteSelectedTranscriptions() }]
+        )
+        .inkSheet(isPresented: $showAnalysisView) {
             if !selectedTranscriptions.isEmpty {
-                PerformanceAnalysisView(transcriptions: Array(selectedTranscriptions))
+                PerformanceAnalysisView(transcriptions: Array(selectedTranscriptions)) { showAnalysisView = false }
             }
         }
         .onAppear {
@@ -189,94 +150,103 @@ struct TranscriptionHistoryView: View {
         }
     }
     
-    private var searchBar: some View {
-        HStack {
-            Image(systemName: "magnifyingglass")
-                .foregroundColor(.secondary)
-            TextField("Search transcriptions", text: $searchText)
-                .font(.system(size: 16, weight: .regular, design: .default))
-                .textFieldStyle(PlainTextFieldStyle())
+    @ViewBuilder
+    private var entries: some View {
+        ForEach(displayedTranscriptions) { transcription in
+            TranscriptionCard(
+                transcription: transcription,
+                isExpanded: expandedTranscription == transcription,
+                isSelected: selectedTranscriptions.contains(transcription),
+                onDelete: { deleteTranscription(transcription) },
+                onToggleSelection: { toggleSelection(transcription) },
+                onToggleExpansion: { toggleExpansion(transcription) }
+            )
+            .frame(maxWidth: 1000, alignment: .leading)
+            .id(transcription) // Using the object as its own ID
+            .onTapGesture { toggleExpansion(transcription) }
         }
-        .padding(12)
-        .background(CardBackground(isSelected: false))
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
+        
+        if hasMoreContent && !displayedTranscriptions.isEmpty {
+            HStack(spacing: 14) {
+                InkButton(isLoading ? "Loading..." : "Load More", kind: .outlined) {
+                    loadMoreContent()
+                }
+                .disabled(isLoading)
+                if isLoading { InkBusyDots() }
+            }
+            .padding(.horizontal, 36)
+            .padding(.top, 20)
+        }
+    }
+    
+    private func toggleExpansion(_ transcription: Transcription) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if expandedTranscription == transcription {
+                expandedTranscription = nil
+            } else {
+                expandedTranscription = transcription
+            }
+        }
+    }
+    
+    private var searchBar: some View {
+        InkField("Search transcriptions", text: $searchText, icon: .search)
+            .frame(maxWidth: 928)
+            .padding(.horizontal, 36)
+            .padding(.vertical, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Ink.paper)
     }
     
     private var emptyStateView: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 50))
-                .foregroundColor(.secondary)
-            Text("No transcriptions found")
-                .font(.system(size: 24, weight: .semibold, design: .default))
-            Text("Your history will appear here")
-                .font(.system(size: 18, weight: .regular, design: .default))
-                .foregroundColor(.secondary)
+        InkEmpty("No transcriptions", "found") {
+            Text("Your history will appear here").ink(18, line: 25)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CardBackground(isSelected: false))
-        .padding(24)
+        .frame(maxWidth: 928)
+        .padding(.horizontal, 36)
     }
     
     private var selectionToolbar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text("\(selectedTranscriptions.count) selected")
-                .foregroundColor(.secondary)
-                .font(.system(size: 14))
+                .ink(22, .heavy, tracking: -0.03, line: 28)
             
             Spacer()
             
-            Button(action: {
+            InkButton("Analyze", icon: .bars, kind: .onInk, size: .medium) {
                 showAnalysisView = true
-            }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "chart.bar.xaxis")
-                    Text("Analyze")
-                }
             }
-            .buttonStyle(.borderless)
             
-            Button(action: {
+            InkButton("Export", icon: .save, kind: .onInk, size: .medium) {
                 exportService.exportTranscriptionsToCSV(transcriptions: Array(selectedTranscriptions))
-            }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text("Export")
-                }
             }
-            .buttonStyle(.borderless)
             
-            Button(action: {
+            InkButton("Delete", icon: .trash, kind: .onInk, size: .medium) {
                 showDeleteConfirmation = true
-            }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "trash")
-                    Text("Delete")
-                }
             }
-            .buttonStyle(.borderless)
             
-            if selectedTranscriptions.count < displayedTranscriptions.count {
-                Button("Select All") {
-                    Task {
-                        await selectAllTranscriptions()
+            Group {
+                if selectedTranscriptions.count < displayedTranscriptions.count {
+                    Button("Select All") {
+                        Task {
+                            await selectAllTranscriptions()
+                        }
+                    }
+                } else {
+                    Button("Deselect All") {
+                        selectedTranscriptions.removeAll()
                     }
                 }
-                .buttonStyle(.borderless)
-            } else {
-                Button("Deselect All") {
-                    selectedTranscriptions.removeAll()
-                }
-                .buttonStyle(.borderless)
             }
+            .buttonStyle(InkLinkStyle(color: Ink.onInk))
+            .padding(.leading, 8)
         }
-        .padding(16)
+        .foregroundStyle(Ink.onInk)
+        .padding(.leading, 36)
+        .padding(.trailing, 24)
+        .frame(height: 72)
         .frame(maxWidth: .infinity)
-        .background(
-            Color(.windowBackgroundColor)
-                .shadow(color: Color.black.opacity(0.1), radius: 3, y: -2)
-        )
+        .background(Ink.ink)
     }
     
     private func loadInitialContent() async {
@@ -427,19 +397,5 @@ struct TranscriptionHistoryView: View {
         } catch {
             print("Error selecting all transcriptions: \(error)")
         }
-    }
-}
-
-struct CircularCheckboxStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button(action: {
-            configuration.isOn.toggle()
-        }) {
-            Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
-                .symbolRenderingMode(.hierarchical)
-                .foregroundColor(configuration.isOn ? .blue : .gray)
-                .font(.system(size: 18))
-        }
-        .buttonStyle(.plain)
     }
 }

@@ -1,0 +1,17 @@
+Opening Mindmic for the first time
+
+Mindmic is not checked by Apple, because that costs $99 a year.
+So macOS stops it once, and you decide if you want to open it.
+
+1. Drag MindMic into Applications.
+2. Open MindMic. macOS says: "mindmic" Not Opened. Apple could not
+   verify "mindmic" is free of malware. This is the normal message.
+   Click Done, not Move to Trash.
+3. Open System Settings, then Privacy & Security. Scroll down and
+   click Open Anyway next to MindMic. Confirm with your password.
+
+If macOS says something else, for example that the app is damaged or
+will damage your computer, don't open it. Tell us at
+https://github.com/rohitctrl/mindmic.app/issues
+
+Mindmic needs macOS 14 or newer on a Mac with Apple silicon.

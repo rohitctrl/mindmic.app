@@ -59,6 +59,7 @@ struct ParakeetModel: TranscriptionModel {
     let speed: Double
     let accuracy: Double
     let ramUsage: Double
+    var isExperimental = false
     var isMultilingualModel: Bool {
         supportedLanguages.count > 1
     }
@@ -113,6 +114,41 @@ struct CustomCloudModel: TranscriptionModel, Codable {
         self.modelName = modelName
         self.isMultilingualModel = isMultilingual
         self.supportedLanguages = supportedLanguages ?? PredefinedModels.getLanguageDictionary(isMultilingual: isMultilingual)
+    }
+
+    func with(apiKey: String) -> CustomCloudModel {
+        CustomCloudModel(id: id, name: name, displayName: displayName, description: description, apiEndpoint: apiEndpoint, apiKey: apiKey, modelName: modelName, isMultilingual: isMultilingualModel, supportedLanguages: supportedLanguages)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, displayName, description, apiEndpoint, apiKey, modelName, isMultilingualModel, supportedLanguages
+    }
+
+    /// Older versions saved the key with the model, so it is still read if it is there.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        displayName = try values.decode(String.self, forKey: .displayName)
+        description = try values.decode(String.self, forKey: .description)
+        apiEndpoint = try values.decode(String.self, forKey: .apiEndpoint)
+        apiKey = try values.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        modelName = try values.decode(String.self, forKey: .modelName)
+        isMultilingualModel = try values.decode(Bool.self, forKey: .isMultilingualModel)
+        supportedLanguages = try values.decode([String: String].self, forKey: .supportedLanguages)
+    }
+
+    /// The key is left out on purpose: it belongs in the Keychain, not in the settings or an exported file.
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(displayName, forKey: .displayName)
+        try values.encode(description, forKey: .description)
+        try values.encode(apiEndpoint, forKey: .apiEndpoint)
+        try values.encode(modelName, forKey: .modelName)
+        try values.encode(isMultilingualModel, forKey: .isMultilingualModel)
+        try values.encode(supportedLanguages, forKey: .supportedLanguages)
     }
 } 
 

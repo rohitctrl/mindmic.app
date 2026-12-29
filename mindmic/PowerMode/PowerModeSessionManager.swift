@@ -41,15 +41,7 @@ class PowerModeSessionManager {
             return
         }
 
-        let originalState = ApplicationState(
-            isEnhancementEnabled: enhancementService.isEnhancementEnabled,
-            useScreenCaptureContext: enhancementService.useScreenCaptureContext,
-            selectedPromptId: enhancementService.selectedPromptId?.uuidString,
-            selectedAIProvider: enhancementService.getAIService()?.selectedProvider.rawValue,
-            selectedAIModel: enhancementService.getAIService()?.currentModel,
-            selectedLanguage: UserDefaults.standard.string(forKey: "SelectedLanguage"),
-            transcriptionModelName: whisperState.currentTranscriptionModel?.name
-        )
+        let originalState = currentState(whisperState, enhancementService)
 
         let newSession = PowerModeSession(
             id: UUID(),
@@ -62,6 +54,35 @@ class PowerModeSessionManager {
 
         isApplyingPowerModeConfig = true
         await applyConfiguration(config)
+        isApplyingPowerModeConfig = false
+    }
+
+    private func currentState(_ whisperState: WhisperState, _ enhancementService: AIEnhancementService) -> ApplicationState {
+        ApplicationState(
+            isEnhancementEnabled: enhancementService.isEnhancementEnabled,
+            useScreenCaptureContext: enhancementService.useScreenCaptureContext,
+            selectedPromptId: enhancementService.selectedPromptId?.uuidString,
+            selectedAIProvider: enhancementService.getAIService()?.selectedProvider.rawValue,
+            selectedAIModel: enhancementService.getAIService()?.currentModel,
+            selectedLanguage: UserDefaults.standard.string(forKey: "SelectedLanguage"),
+            transcriptionModelName: whisperState.currentTranscriptionModel?.name
+        )
+    }
+
+    /// Uses a power mode for one dictation that is already transcribed.
+    /// - Returns: What to hand to `restore` afterwards.
+    func applyOnce(_ config: PowerModeConfig) async -> ApplicationState? {
+        guard let whisperState, let enhancementService else { return nil }
+        let state = currentState(whisperState, enhancementService)
+        isApplyingPowerModeConfig = true
+        await applyConfiguration(config, changesModel: false)
+        isApplyingPowerModeConfig = false
+        return state
+    }
+
+    func restore(_ state: ApplicationState) async {
+        isApplyingPowerModeConfig = true
+        await restoreState(state)
         isApplyingPowerModeConfig = false
     }
 
@@ -96,7 +117,7 @@ class PowerModeSessionManager {
         saveSession(session)
     }
 
-    private func applyConfiguration(_ config: PowerModeConfig) async {
+    private func applyConfiguration(_ config: PowerModeConfig, changesModel: Bool = true) async {
         guard let enhancementService = enhancementService else { return }
 
         await MainActor.run {
@@ -124,7 +145,7 @@ class PowerModeSessionManager {
             }
         }
 
-        if let whisperState = whisperState,
+        if changesModel, let whisperState = whisperState,
            let modelName = config.selectedTranscriptionModelName,
            let selectedModel = await whisperState.allAvailableModels.first(where: { $0.name == modelName }),
            whisperState.currentTranscriptionModel?.name != modelName {

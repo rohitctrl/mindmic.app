@@ -62,95 +62,56 @@ struct LanguageSelectionView: View {
         }
     }
 
-    // The original full view layout for settings page
-    private var fullView: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            languageSelectionSection
-        }
+    /// Every language by name, with auto-detection first.
+    static func options(_ languages: [String: String]) -> [InkOption<String>] {
+        languages.sorted {
+            if $0.key == "auto" { return true }
+            if $1.key == "auto" { return false }
+            return $0.value < $1.value
+        }.map { InkOption($0.key, $0.value) }
     }
-    
-    private var languageSelectionSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Transcription Language")
-                .font(.headline)
 
-            if let currentModel = whisperState.currentTranscriptionModel
-            {
+    // The view next to the default model
+    private var fullView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Transcription Language").inkCaption()
+
+            if let currentModel = whisperState.currentTranscriptionModel {
                 if languageSelectionDisabled() {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Language: Autodetected")
-                            .font(.subheadline)
-                            .foregroundColor(.primary)
-
-                        Text("Current model: \(currentModel.displayName)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Text("The transcription language is automatically detected by the model.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .disabled(true)
+                    fixedLanguage("Language: Autodetected", "Current model: \(currentModel.displayName). The transcription language is automatically detected by the model.")
                 } else if isMultilingualModel() {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Select Language", selection: $selectedLanguage) {
-                            ForEach(
-                                currentModel.supportedLanguages.sorted(by: {
-                                    if $0.key == "auto" { return true }
-                                    if $1.key == "auto" { return false }
-                                    return $0.value < $1.value
-                                }), id: \.key
-                            ) { key, value in
-                                Text(value).tag(key)
-                            }
-                        }
-                        .pickerStyle(MenuPickerStyle())
+                    HStack(alignment: .top, spacing: 12) {
+                        InkPicker(title: "Select Language", value: currentLanguageDisplayName(), selection: $selectedLanguage, width: 132, options: Self.options(currentModel.supportedLanguages))
                         .onChange(of: selectedLanguage) { oldValue, newValue in
                             updateLanguage(newValue)
                         }
 
-                        Text("Current model: \(currentModel.displayName)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Text(
-                            "This model supports multiple languages. Select a specific language or auto-detect(if available)"
-                        )
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        Text("This model supports multiple languages. Select a specific language or auto-detect (if available).")
+                            .ink(13, line: 17)
+                            .inkSoft()
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.top, 8)
                 } else {
                     // For English-only models, force set language to English
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Language: English")
-                            .font(.subheadline)
-                            .foregroundColor(.primary)
-
-                        Text("Current model: \(currentModel.displayName)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Text(
-                            "This is an English-optimized model and only supports English transcription."
-                        )
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    }
-                    .onAppear {
-                        // Ensure English is set when viewing English-only model
-                        updateLanguage("en")
-                    }
+                    fixedLanguage("Language: English", "Current model: \(currentModel.displayName). This is an English-optimized model and only supports English transcription.")
+                        .onAppear {
+                            // Ensure English is set when viewing English-only model
+                            updateLanguage("en")
+                        }
                 }
             } else {
-                Text("No model selected")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                Text("No model selected").ink(16, .bold, line: 22).padding(.top, 6)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(10)
+    }
+
+    private func fixedLanguage(_ title: String, _ note: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).ink(16, .bold, line: 22)
+            Text(note).inkNote().fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 6)
     }
 
     // New compact view for menu bar

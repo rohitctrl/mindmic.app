@@ -4,110 +4,36 @@ struct EditReplacementSheet: View {
     @ObservedObject var manager: WordReplacementManager
     let originalKey: String
 
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
 
     @State private var originalWord: String
     @State private var replacementWord: String
 
     // MARK: – Initialiser
-    init(manager: WordReplacementManager, originalKey: String) {
+    init(manager: WordReplacementManager, originalKey: String, onClose: @escaping () -> Void) {
         self.manager = manager
         self.originalKey = originalKey
+        self.onClose = onClose
         _originalWord = State(initialValue: originalKey)
         _replacementWord = State(initialValue: manager.replacements[originalKey] ?? "")
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            formContent
-        }
-        .frame(width: 460, height: 560)
-    }
-
-    // MARK: – Subviews
-    private var header: some View {
-        HStack {
-            Button("Cancel", role: .cancel) { dismiss() }
-                .buttonStyle(.borderless)
-                .keyboardShortcut(.escape, modifiers: [])
-
-            Spacer()
-
-            Text("Edit Word Replacement")
-                .font(.headline)
-
-            Spacer()
-
-            Button("Save") { saveChanges() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+        InkSheet("Edit Word Replacement", titleSize: 26, width: 580) {
+            InkButton("Cancel", kind: .outlined, size: .medium, action: onClose)
+            InkButton("Save", size: .medium, action: saveChanges)
                 .disabled(originalWord.isEmpty || replacementWord.isEmpty)
-                .keyboardShortcut(.return, modifiers: [])
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
-        .background(CardBackground(isSelected: false))
-    }
-
-    private var formContent: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                descriptionSection
-                inputSection
+                .keyboardShortcut(.defaultAction)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Update the word or phrase that should be automatically replaced.")
+                    .inkBody()
+                    .padding(.bottom, 18)
+                ReplacementFields(originalWord: $originalWord, replacementWord: $replacementWord)
             }
-            .padding(.vertical)
-        }
-    }
-
-    private var descriptionSection: some View {
-        Text("Update the word or phrase that should be automatically replaced.")
-            .font(.subheadline)
-            .foregroundColor(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.top, 8)
-    }
-
-    private var inputSection: some View {
-        VStack(spacing: 16) {
-            // Original Text Field
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Original Text")
-                        .font(.headline)
-                    Text("Required")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                TextField("Enter word or phrase to replace (use commas for multiple)", text: $originalWord)
-                    .textFieldStyle(.roundedBorder)
-                
-            }
-            .padding(.horizontal)
-
-            // Replacement Text Field
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Replacement Text")
-                        .font(.headline)
-                    Text("Required")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                TextEditor(text: $replacementWord)
-                    .font(.body)
-                    .frame(height: 100)
-                    .padding(8)
-                    .background(Color(.textBackgroundColor))
-                    .cornerRadius(6)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color(.separatorColor), lineWidth: 1)
-                    )
-            }
-            .padding(.horizontal)
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
         }
     }
 
@@ -123,7 +49,7 @@ struct EditReplacementSheet: View {
         guard !tokens.isEmpty, !newReplacement.isEmpty else { return }
 
         manager.updateReplacement(oldOriginal: originalKey, newOriginal: newOriginal, newReplacement: newReplacement)
-        dismiss()
+        onClose()
     }
 }
 
@@ -131,7 +57,7 @@ struct EditReplacementSheet: View {
 #if DEBUG
 struct EditReplacementSheet_Previews: PreviewProvider {
     static var previews: some View {
-        EditReplacementSheet(manager: WordReplacementManager(), originalKey: "hello")
+        EditReplacementSheet(manager: WordReplacementManager(), originalKey: "hello", onClose: {})
     }
 }
 #endif

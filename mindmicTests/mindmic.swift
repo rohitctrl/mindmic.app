@@ -6,7 +6,7 @@
 //
 
 import Testing
-@testable import Mindmic
+@testable import mindmic
 
 struct MindmicTests {
 

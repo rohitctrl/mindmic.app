@@ -16,69 +16,28 @@ struct DictionarySettingsView: View {
                 return "Automatically replace specific words/phrases with custom formatted text "
             }
         }
-        
-        var icon: String {
-            switch self {
-            case .spellings:
-                return "character.book.closed.fill"
-            case .replacements:
-                return "arrow.2.squarepath"
-            }
-        }
     }
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                heroSection
-                mainContent
+        InkPage {
+            InkHeader("Dictionary", subtitle: "Enhance Mindmic's transcription accuracy by teaching it your vocabulary", art: .letters)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                sectionSelector
+                selectedSectionContent
+                    .padding(.top, 26)
             }
+            .padding(.horizontal, 36)
+            .padding(.top, 24)
+            .padding(.bottom, 32)
         }
-        .frame(minWidth: 600, minHeight: 500)
-        .background(Color(NSColor.controlBackgroundColor))
-    }
-    
-    private var heroSection: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "brain.filled.head.profile")
-                .font(.system(size: 40))
-                .foregroundStyle(.blue)
-                .padding(20)
-                .background(Circle()
-                    .fill(Color(.windowBackgroundColor).opacity(0.9))
-                    .shadow(color: .black.opacity(0.1), radius: 10, y: 5))
-            
-            VStack(spacing: 8) {
-                Text("Dictionary Settings")
-                    .font(.system(size: 28, weight: .bold))
-                Text("Enhance Mindmic's transcription accuracy by teaching it your vocabulary")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 400)
-            }
-        }
-        .padding(.vertical, 40)
-        .frame(maxWidth: .infinity)
-    }
-    
-    private var mainContent: some View {
-        VStack(spacing: 40) {
-            sectionSelector
-            
-            selectedSectionContent
-        }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 40)
     }
     
     private var sectionSelector: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Select Section")
-                .font(.title2)
-                .fontWeight(.semibold)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Select Section").inkHeading().accessibilityAddTraits(.isHeader)
             
-            HStack(spacing: 20) {
+            HStack(spacing: 16) {
                 ForEach(DictionarySection.allCases, id: \.self) { section in
                     SectionCard(
                         section: section,
@@ -90,16 +49,13 @@ struct DictionarySettingsView: View {
         }
     }
     
+    @ViewBuilder
     private var selectedSectionContent: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            switch selectedSection {
-            case .spellings:
-                DictionaryView(whisperPrompt: whisperPrompt)
-                    .background(CardBackground(isSelected: false))
-            case .replacements:
-                WordReplacementView()
-                    .background(CardBackground(isSelected: false))
-            }
+        switch selectedSection {
+        case .spellings:
+            DictionaryView(whisperPrompt: whisperPrompt)
+        case .replacements:
+            WordReplacementView()
         }
     }
 }
@@ -111,26 +67,18 @@ struct SectionCard: View {
     
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: section.icon)
-                    .font(.system(size: 28))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isSelected ? .blue : .secondary)
-                
+            InkCard(isOn: isSelected, height: 104) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(section.rawValue)
-                        .font(.headline)
-                    
-                    Text(section.description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(section.rawValue).ink(20, .heavy, tracking: -0.035, line: 24)
+                    Text(section.description).ink(14, line: 18).inkSoft()
+                        .lineLimit(2)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(CardBackground(isSelected: isSelected))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(InkBareStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
-} 
+}

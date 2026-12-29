@@ -16,9 +16,14 @@ struct PowerModeConfig: Codable, Identifiable, Equatable {
     var isAutoSendEnabled: Bool = false
     var isEnabled: Bool = true
     var isDefault: Bool = false
+    /// Saying one of these first uses this power mode for that dictation, in any app.
+    var triggerWords: [String] = []
+    /// Gets the transcript instead of the app in front.
+    var command: String?
+    var pastesCommandOutput: Bool = false
         
     enum CodingKeys: String, CodingKey {
-        case id, name, emoji, appConfigs, urlConfigs, isAIEnhancementEnabled, selectedPrompt, selectedLanguage, useScreenCapture, selectedAIProvider, selectedAIModel, isAutoSendEnabled, isEnabled, isDefault
+        case id, name, emoji, appConfigs, urlConfigs, isAIEnhancementEnabled, selectedPrompt, selectedLanguage, useScreenCapture, selectedAIProvider, selectedAIModel, isAutoSendEnabled, isEnabled, isDefault, triggerWords, command, pastesCommandOutput
         case selectedWhisperModel
         case selectedTranscriptionModelName
     }
@@ -60,6 +65,9 @@ struct PowerModeConfig: Codable, Identifiable, Equatable {
         isAutoSendEnabled = try container.decodeIfPresent(Bool.self, forKey: .isAutoSendEnabled) ?? false
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         isDefault = try container.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        triggerWords = try container.decodeIfPresent([String].self, forKey: .triggerWords) ?? []
+        command = try container.decodeIfPresent(String.self, forKey: .command)
+        pastesCommandOutput = try container.decodeIfPresent(Bool.self, forKey: .pastesCommandOutput) ?? false
 
         if let newModelName = try container.decodeIfPresent(String.self, forKey: .selectedTranscriptionModelName) {
             selectedTranscriptionModelName = newModelName
@@ -87,6 +95,9 @@ struct PowerModeConfig: Codable, Identifiable, Equatable {
         try container.encodeIfPresent(selectedTranscriptionModelName, forKey: .selectedTranscriptionModelName)
         try container.encode(isEnabled, forKey: .isEnabled)
         try container.encode(isDefault, forKey: .isDefault)
+        try container.encode(triggerWords, forKey: .triggerWords)
+        try container.encodeIfPresent(command, forKey: .command)
+        try container.encode(pastesCommandOutput, forKey: .pastesCommandOutput)
     }
     
     
@@ -211,6 +222,19 @@ class PowerModeManager: ObservableObject {
             }
         }
         return nil
+    }
+    
+    /// The power mode whose trigger words the text begins with, and the text without them.
+    static func spokenMatch(in text: String, among configurations: [PowerModeConfig]) -> (config: PowerModeConfig, text: String)? {
+        let detection = PromptDetectionService()
+        return configurations.filter(\.isEnabled)
+            .flatMap { config in config.triggerWords.map { (config, $0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+            .filter { !$0.1.isEmpty }
+            // The most specific one first.
+            .sorted { $0.1.count > $1.1.count }
+            .lazy.compactMap { config, word in
+                detection.stripLeadingTriggerWord(from: text, triggerWord: word).map { (config, $0) }
+            }.first
     }
     
     func getDefaultConfiguration() -> PowerModeConfig? {

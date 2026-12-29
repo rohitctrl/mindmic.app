@@ -5,27 +5,9 @@ struct AnimatedCopyButton: View {
     @State private var isCopied: Bool = false
     
     var body: some View {
-        Button {
+        InkButton(isCopied ? "Copied" : "Copy", icon: isCopied ? .tick : .copy, kind: .outlined, size: .medium) {
             copyToClipboard()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 12, weight: isCopied ? .bold : .regular))
-                    .foregroundColor(.white)
-                Text(isCopied ? "Copied" : "Copy")
-                    .font(.system(size: 12, weight: isCopied ? .medium : .regular))
-                    .foregroundColor(.white)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(isCopied ? Color.green.opacity(0.8) : Color.blue)
-            )
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isCopied ? 1.05 : 1.0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isCopied)
     }
     
     private func copyToClipboard() {

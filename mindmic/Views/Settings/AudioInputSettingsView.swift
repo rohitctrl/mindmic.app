@@ -2,61 +2,31 @@ import SwiftUI
 
 struct AudioInputSettingsView: View {
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
-    @Environment(\.colorScheme) private var colorScheme
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                heroSection
-                mainContent
+        InkPage {
+            InkHeader("Audio Input", subtitle: "Configure your microphone preferences", art: .ear)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                inputModeSection
+                
+                if audioDeviceManager.inputMode == .custom {
+                    customDeviceSection
+                } else if audioDeviceManager.inputMode == .prioritized {
+                    prioritizedDevicesSection
+                }
             }
+            .padding(.horizontal, 36)
+            .padding(.top, 26)
+            .padding(.bottom, 32)
         }
-        .background(Color(NSColor.controlBackgroundColor))
-    }
-    
-    private var mainContent: some View {
-        VStack(spacing: 40) {
-            inputModeSection
-            
-            if audioDeviceManager.inputMode == .custom {
-                customDeviceSection
-            } else if audioDeviceManager.inputMode == .prioritized {
-                prioritizedDevicesSection
-            }
-        }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 40)
-    }
-    
-    private var heroSection: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "waveform")
-                .font(.system(size: 40))
-                .foregroundStyle(.blue)
-                .padding(20)
-                .background(Circle()
-                    .fill(Color(.windowBackgroundColor).opacity(0.4))
-                    .shadow(color: .black.opacity(0.1), radius: 10, y: 5))
-            
-            VStack(spacing: 8) {
-                Text("Audio Input")
-                    .font(.system(size: 28, weight: .bold))
-                Text("Configure your microphone preferences")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 40)
-        .frame(maxWidth: .infinity)
     }
     
     private var inputModeSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Input Mode")
-                .font(.title2)
-                .fontWeight(.semibold)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Input Mode").inkHeading().accessibilityAddTraits(.isHeader)
             
-            HStack(spacing: 20) {
+            HStack(spacing: 16) {
                 ForEach(AudioInputMode.allCases, id: \.self) { mode in
                     InputModeCard(
                         mode: mode,
@@ -68,71 +38,73 @@ struct AudioInputSettingsView: View {
         }
     }
     
+    @ViewBuilder
     private var customDeviceSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Text("Available Devices")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                
-                Spacer()
-                
-                Button(action: { audioDeviceManager.loadAvailableDevices() }) {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-            }
-            
-            Text("Note: Selecting a device here will override your Mac\'s system-wide default microphone.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .padding(.bottom, 8)
-
-            VStack(spacing: 12) {
-                ForEach(audioDeviceManager.availableDevices, id: \.id) { device in
-                    DeviceSelectionCard(
-                        name: device.name,
-                        isSelected: audioDeviceManager.selectedDeviceID == device.id,
-                        isActive: audioDeviceManager.getCurrentDevice() == device.id
-                    ) {
-                        audioDeviceManager.selectDevice(id: device.id)
+        if audioDeviceManager.availableDevices.isEmpty {
+            emptyDevicesState
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Available Devices").inkHeading().accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    InkButton("Refresh", icon: .redo, kind: .outlined, size: .medium) {
+                        audioDeviceManager.loadAvailableDevices()
                     }
                 }
+                
+                Text("Note: Selecting a device here will override your Mac's system-wide default microphone.")
+                    .inkNote()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                    .padding(.bottom, 14)
+                
+                InkRows {
+                    ForEach(audioDeviceManager.availableDevices, id: \.id) { device in
+                        DeviceSelectionCard(
+                            name: device.name,
+                            isSelected: audioDeviceManager.selectedDeviceID == device.id,
+                            isActive: audioDeviceManager.getCurrentDevice() == device.id
+                        ) {
+                            audioDeviceManager.selectDevice(id: device.id)
+                        }
+                    }
+                }
+                // The chosen row is a little wider than the others.
+                .padding(.horizontal, -DeviceSelectionCard.overhang)
             }
+            .padding(.top, 36)
         }
     }
     
+    @ViewBuilder
     private var prioritizedDevicesSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if audioDeviceManager.availableDevices.isEmpty {
-                emptyDevicesState
-            } else {
+        if audioDeviceManager.availableDevices.isEmpty {
+            emptyDevicesState
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
                 prioritizedDevicesContent
-                Divider().padding(.vertical, 8)
                 availableDevicesContent
             }
+            .padding(.top, 34)
         }
     }
     
     private var prioritizedDevicesContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Prioritized Devices")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                Text("Devices will be used in order of priority. If a device is unavailable, the next one will be tried. If no prioritized device is available, the system default microphone will be used.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Warning: Using a prioritized device will override your Mac\'s system-wide default microphone if it becomes active.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.top, 4)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Prioritized Devices").inkHeading().accessibilityAddTraits(.isHeader)
+            Text("Devices will be used in order of priority. If a device is unavailable, the next one will be tried. If no prioritized device is available, the system default microphone will be used.")
+                .inkNote()
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 5)
+            Text("Warning: Using a prioritized device will override your Mac's system-wide default microphone if it becomes active.")
+                .ink(14, .semibold, line: 19.6)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
             
             if audioDeviceManager.prioritizedDevices.isEmpty {
                 Text("No prioritized devices")
-                    .foregroundStyle(.secondary)
+                    .inkNote()
                     .padding(.vertical, 8)
             } else {
                 prioritizedDevicesList
@@ -141,37 +113,25 @@ struct AudioInputSettingsView: View {
     }
     
     private var availableDevicesContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Available Devices")
-                .font(.title2)
-                .fontWeight(.semibold)
-            
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Available Devices").inkHeading().accessibilityAddTraits(.isHeader)
             availableDevicesList
         }
+        .padding(.top, 26)
     }
     
     private var emptyDevicesState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "mic.slash.circle.fill")
-                .font(.system(size: 48))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
-            
-            VStack(spacing: 8) {
-                Text("No Audio Devices")
-                    .font(.headline)
-                Text("Connect an audio input device to get started")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+        InkEmpty("No Audio", "Devices", size: 44, height: 272, glow: .glow(fromRight: 104, fromBottom: 58, reach: 250, spacing: 12)) {
+            Text("Connect an audio input device to get started")
+                .ink(16, line: 22)
+                .frame(width: 210, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .padding(40)
-        .background(CardBackground(isSelected: false))
+        .padding(.top, 36)
     }
     
     private var prioritizedDevicesList: some View {
-        VStack(spacing: 12) {
+        InkRows {
             ForEach(audioDeviceManager.prioritizedDevices.sorted(by: { $0.priority < $1.priority })) { device in
                 devicePriorityCard(for: device)
             }
@@ -202,22 +162,24 @@ struct AudioInputSettingsView: View {
         return Group {
             if unprioritizedDevices.isEmpty {
                 Text("No additional devices available")
-                    .foregroundStyle(.secondary)
+                    .inkNote()
                     .padding(.vertical, 8)
             } else {
-                ForEach(unprioritizedDevices, id: \.id) { device in
-                    DevicePriorityCard(
-                        name: device.name,
-                        priority: nil,
-                        isActive: audioDeviceManager.getCurrentDevice() == device.id,
-                        isPrioritized: false,
-                        isAvailable: true,
-                        canMoveUp: false,
-                        canMoveDown: false,
-                        onTogglePriority: { audioDeviceManager.addPrioritizedDevice(uid: device.uid, name: device.name) },
-                        onMoveUp: {},
-                        onMoveDown: {}
-                    )
+                InkRows {
+                    ForEach(unprioritizedDevices, id: \.id) { device in
+                        DevicePriorityCard(
+                            name: device.name,
+                            priority: nil,
+                            isActive: audioDeviceManager.getCurrentDevice() == device.id,
+                            isPrioritized: false,
+                            isAvailable: true,
+                            canMoveUp: false,
+                            canMoveDown: false,
+                            onTogglePriority: { audioDeviceManager.addPrioritizedDevice(uid: device.uid, name: device.name) },
+                            onMoveUp: {},
+                            onMoveDown: {}
+                        )
+                    }
                 }
             }
         }
@@ -256,11 +218,11 @@ struct InputModeCard: View {
     let isSelected: Bool
     let action: () -> Void
     
-    private var icon: String {
+    private var icon: InkIcon {
         switch mode {
-        case .systemDefault: return "macbook.and.iphone"
-        case .custom: return "mic.circle.fill"
-        case .prioritized: return "list.number"
+        case .systemDefault: return .mac
+        case .custom: return .mic
+        case .prioritized: return .list
         }
     }
     
@@ -274,31 +236,36 @@ struct InputModeCard: View {
     
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 28))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isSelected ? .blue : .secondary)
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(mode.rawValue)
-                        .font(.headline)
-                    
-                    Text(description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            InkCard(isOn: isSelected, height: 138) {
+                VStack(alignment: .leading, spacing: 0) {
+                    InkSymbol(icon, size: 30)
+                    Spacer(minLength: 8)
+                    Text(mode.rawValue).ink(20, .heavy, tracking: -0.035, line: 24)
+                    Text(description).ink(14, line: 18).inkSoft()
+                        .lineLimit(2)
+                        .padding(.top, 2)
                 }
+                .padding(18)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(CardBackground(isSelected: isSelected))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(InkBareStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Says that a microphone is the one in use.
+private struct ActiveLabel: View {
+    var body: some View {
+        HStack(spacing: 7) {
+            InkSymbol(.sound, size: 18)
+            Text("Active").ink(14, .bold, line: 18)
+        }
     }
 }
 
 struct DeviceSelectionCard: View {
+    static let overhang: CGFloat = 14
     let name: String
     let isSelected: Bool
     let isActive: Bool
@@ -306,33 +273,24 @@ struct DeviceSelectionCard: View {
     
     var body: some View {
         Button(action: action) {
-            HStack {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isSelected ? .blue : .secondary)
-                    .font(.system(size: 18))
-                
-                Text(name)
-                    .foregroundStyle(.primary)
-                
-                Spacer()
-                
-                if isActive {
-                    Label("Active", systemImage: "wave.3.right")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(.green.opacity(0.1))
-                        )
+            VStack(spacing: 0) {
+                InkRule.row.padding(.horizontal, Self.overhang)
+                HStack(spacing: 14) {
+                    InkRadio(isOn: isSelected)
+                    Text(name).inkSubheading().lineLimit(1)
+                    Spacer(minLength: 12)
+                    if isActive { ActiveLabel() }
                 }
+                .padding(.horizontal, Self.overhang)
+                .frame(height: 60)
+                .foregroundStyle(isSelected ? Ink.onPink : Ink.ink)
+                .background(isSelected ? Ink.pink : .clear)
+                .overlay { if isSelected { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) } }
             }
-            .padding()
-            .background(CardBackground(isSelected: isSelected))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(InkBareStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -349,78 +307,54 @@ struct DevicePriorityCard: View {
     let onMoveDown: () -> Void
     
     var body: some View {
-        HStack {
-            // Priority number or dash
-            if let priority = priority {
-                Text("\(priority + 1)")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24)
-            } else {
-                Text("-")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24)
-            }
-            
-            // Device name
-            Text(name)
-                .foregroundStyle(isAvailable ? .primary : .secondary)
-            
-            Spacer()
-            
-            // Status and Controls
-            HStack(spacing: 12) {
+        VStack(spacing: 0) {
+            InkRule.row
+            HStack(spacing: 14) {
+                if let priority = priority {
+                    Text("\(priority + 1)")
+                        .ink(30, .heavy, tracking: -0.05)
+                        .frame(width: 34, alignment: .leading)
+                }
+                
+                // Device name
+                Text(name)
+                    .inkSubheading()
+                    .foregroundStyle(isAvailable ? Ink.ink : Ink.soft)
+                    .lineLimit(1)
+                
+                Spacer(minLength: 12)
+                
                 // Active status
                 if isActive {
-                    Label("Active", systemImage: "wave.3.right")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(.green.opacity(0.1))
-                        )
+                    ActiveLabel()
                 } else if !isAvailable && isPrioritized {
-                    Label("Unavailable", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(Color(.windowBackgroundColor).opacity(0.4))
-                        )
-                }
-                
-                // Priority controls (only show if prioritized)
-                if isPrioritized {
-                    HStack(spacing: 2) {
-                        Button(action: onMoveUp) {
-                            Image(systemName: "chevron.up")
-                                .foregroundStyle(canMoveUp ? .blue : .secondary.opacity(0.5))
-                        }
-                        .disabled(!canMoveUp)
-                        
-                        Button(action: onMoveDown) {
-                            Image(systemName: "chevron.down")
-                                .foregroundStyle(canMoveDown ? .blue : .secondary.opacity(0.5))
-                        }
-                        .disabled(!canMoveDown)
+                    HStack(spacing: 7) {
+                        InkSymbol(.cross, size: 14, weight: 2.6)
+                        Text("Unavailable").ink(14, .bold, line: 18)
                     }
+                    .foregroundStyle(Ink.soft)
                 }
                 
-                // Toggle priority button
-                Button(action: onTogglePriority) {
-                    Image(systemName: isPrioritized ? "minus.circle.fill" : "plus.circle.fill")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(isPrioritized ? .red : .blue)
+                HStack(spacing: 6) {
+                    // Priority controls (only show if prioritized)
+                    if isPrioritized {
+                        InkButton(icon: .up, name: "Move \(name) up", size: .small, action: onMoveUp)
+                            .disabled(!canMoveUp)
+                        InkButton(icon: .down, name: "Move \(name) down", size: .small, action: onMoveDown)
+                            .disabled(!canMoveDown)
+                    }
+                    
+                    // Toggle priority button
+                    InkButton(
+                        icon: isPrioritized ? .minus : .plus,
+                        name: isPrioritized ? "Remove \(name) from the list" : "Add \(name) to the list",
+                        size: .small,
+                        action: onTogglePriority
+                    )
                 }
+                .padding(.leading, 6)
             }
-            .buttonStyle(.plain)
+            .frame(height: 60)
         }
-        .padding()
-        .background(CardBackground(isSelected: false))
     }
-} 
+}

@@ -379,8 +379,6 @@ struct DownloadProgressView: View {
     let modelName: String
     let downloadProgress: [String: Double]
     
-    @Environment(\.colorScheme) private var colorScheme
-    
     private var mainProgress: Double {
         downloadProgress[modelName + "_main"] ?? 0
     }
@@ -407,37 +405,16 @@ struct DownloadProgressView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Status text with clean typography
-            Text(downloadPhase)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(.secondaryLabelColor))
-            
-            // Clean progress bar
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    // Background track
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color(.separatorColor).opacity(0.3))
-                        .frame(height: 6)
-                    
-                    // Progress indicator
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color(.controlAccentColor))
-                        .frame(width: max(0, min(geometry.size.width * totalProgress, geometry.size.width)), height: 6)
-                }
-            }
-            .frame(height: 6)
-            
-            // Percentage indicator in Apple style
-            HStack {
-                Spacer()
-                Text("\(Int(totalProgress * 100))%")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(Color(.secondaryLabelColor))
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            InkProgressBar(value: totalProgress)
+            Text("\(Int(totalProgress * 100))%")
+                .inkCaption()
+                .monospacedDigit()
         }
-        .padding(.vertical, 4)
         .animation(.smooth, value: totalProgress)
+        .help(downloadPhase)
+        .accessibilityElement()
+        .accessibilityLabel(downloadPhase)
+        .accessibilityValue("\(Int(totalProgress * 100))%")
     }
-} 
+}

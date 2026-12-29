@@ -15,20 +15,15 @@ extension WhisperState {
                     return false
                 }
             case .groq:
-                let key = UserDefaults.standard.string(forKey: "GROQAPIKey")
-                return key != nil && !key!.isEmpty
+                return APIKeyStore.shared.key(for: "GROQ") != nil
             case .elevenLabs:
-                let key = UserDefaults.standard.string(forKey: "ElevenLabsAPIKey")
-                return key != nil && !key!.isEmpty
+                return APIKeyStore.shared.key(for: "ElevenLabs") != nil
             case .deepgram:
-                let key = UserDefaults.standard.string(forKey: "DeepgramAPIKey")
-                return key != nil && !key!.isEmpty
+                return APIKeyStore.shared.key(for: "Deepgram") != nil
             case .mistral:
-                let key = UserDefaults.standard.string(forKey: "MistralAPIKey")
-                return key != nil && !key!.isEmpty
+                return APIKeyStore.shared.key(for: "Mistral") != nil
             case .gemini:
-                let key = UserDefaults.standard.string(forKey: "GeminiAPIKey")
-                return key != nil && !key!.isEmpty
+                return APIKeyStore.shared.key(for: "Gemini") != nil
             case .custom:
                 // Custom models are always usable since they contain their own API keys
                 return true

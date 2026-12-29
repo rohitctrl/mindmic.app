@@ -1,373 +1,267 @@
 import SwiftUI
 
+/// The first start: seven posters with one thing to do under each.
 struct OnboardingView: View {
     @Binding var hasCompletedOnboarding: Bool
-    @State private var textOpacity: CGFloat = 0
-    @State private var showSecondaryElements = false
-    @State private var showPermissions = false
-    
-    // Animation timing
-    private let animationDelay = 0.2
-    private let textAnimationDuration = 0.6
-    
+    @EnvironmentObject private var hotkeyManager: HotkeyManager
+    @EnvironmentObject private var whisperState: WhisperState
+    @ObservedObject private var audioDevices = AudioDeviceManager.shared
+    @StateObject private var permissions: PermissionManager
+    @State private var step: OnboardingStep
+    @State private var isDownloading = false
+    @State private var downloadFailed = false
+    @State private var transcribedText = ""
+    @State private var isWriting = false
+    @State private var hasSpoken = false
+
+    static let firstModel = PredefinedModels.models.first { $0.name == "parakeet-tdt-0.6b-v3" } as! ParakeetModel
+    private let model = Self.firstModel
+
+    init(hasCompletedOnboarding: Binding<Bool>, step: OnboardingStep = .welcome, permissions: @autoclosure @escaping () -> PermissionManager = PermissionManager()) {
+        _hasCompletedOnboarding = hasCompletedOnboarding
+        _step = State(initialValue: step)
+        _permissions = StateObject(wrappedValue: permissions())
+    }
+
     var body: some View {
-        ZStack {
-            GeometryReader { geometry in
-                ZStack {
-                    // Reusable background
-                    OnboardingBackgroundView()
-                    
-                    // Content container
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            // Content Area
-                            VStack(spacing: 60) {
-                                Spacer()
-                                    .frame(height: 40)
-                                
-                                // Title and subtitle
-                                VStack(spacing: 16) {
-                                    Text("Welcome to the Future of Typing")
-                                        .font(.system(size: min(geometry.size.width * 0.055, 42), weight: .bold, design: .rounded))
-                                        .foregroundColor(.white)
-                                        .opacity(textOpacity)
-                                        .multilineTextAlignment(.center)
-                                        .padding(.horizontal)
-                                    
-                                    Text("A New Way to Type")
-                                        .font(.system(size: min(geometry.size.width * 0.032, 24), weight: .medium, design: .rounded))
-                                        .foregroundColor(.white.opacity(0.7))
-                                        .opacity(textOpacity)
-                                        .multilineTextAlignment(.center)
-                                }
-                                
-                                if showSecondaryElements {
-                                    // Typewriter roles animation
-                                    TypewriterRoles()
-                                        .frame(height: 160)
-                                        .transition(.scale.combined(with: .opacity))
-                                        .padding(.horizontal, 40)
-                                }
-                            }
-                            .padding(.top, geometry.size.height * 0.15)
-                            
-                            Spacer(minLength: geometry.size.height * 0.2)
-                            
-                            // Bottom navigation
-                            if showSecondaryElements {
-                                VStack(spacing: 20) {
-                                    Button(action: {
-                                        withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
-                                            showPermissions = true
-                                        }
-                                    }) {
-                                        Text("Get Started")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundColor(.black)
-                                            .frame(width: min(geometry.size.width * 0.3, 200), height: 50)
-                                            .background(Color.white)
-                                            .cornerRadius(25)
-                                    }
-                                    .buttonStyle(ScaleButtonStyle())
-                                    
-                                    SkipButton(text: "Skip Tour") {
-                                        hasCompletedOnboarding = true
-                                    }
-                                }
-                                .padding(.bottom, 35)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                            }
-                        }
+        GeometryReader { proxy in
+            let scale = min(proxy.size.width / InkArt.onboardingSize.width, proxy.size.height / InkArt.onboardingSize.height)
+            ZStack(alignment: .topLeading) {
+                Ink.paper
+                poster(in: proxy.size)
+                InkTitle(lines: step.title, size: (step == .tryOut ? 92 : 104) * scale, tracking: -0.055, leading: 0.84)
+                    .padding(.leading, 44)
+                    .padding(.top, 62 * scale)
+                Text("\(step.rawValue + 1)/\(OnboardingStep.allCases.count)")
+                    .ink(22, .heavy)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 44)
+                    .padding(.top, 26)
+                    .accessibilityLabel("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
+                panel
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .ignoresSafeArea()
+        .foregroundStyle(Ink.ink)
+        .tint(Ink.hot)
+        .task(id: step) { await watchPermission() }
+        .onAppear { audioDevices.loadAvailableDevices() }
+    }
+
+    // MARK: - Poster
+
+    @ViewBuilder
+    private func poster(in size: CGSize) -> some View {
+        if step == .tryOut {
+            VoicePoster(recorder: whisperState.recorder, isRecording: isRecording, size: size, hasSpoken: $hasSpoken)
+        } else {
+            OnboardingPoster(step: step, sign: sign, filled: filled, size: size)
+                .id(step)
+        }
+    }
+
+    private var sign: String {
+        guard hotkeyManager.selectedHotkey1 == .custom else {
+            return hotkeyManager.selectedHotkey1 == .none ? "" : OnboardingKey.sign(for: hotkeyManager.selectedHotkey1.displayName)
+        }
+        return OnboardingShortcutPanel.customShortcut
+    }
+
+    /// How full the stack of ink is.
+    private var filled: CGFloat {
+        switch state.model {
+        case .missing, .failed: 0
+        case .downloading: downloaded
+        case .onDisk, .ready: 1
+        }
+    }
+
+    // MARK: - Panel
+
+    private var panel: some View {
+        VStack(spacing: 0) {
+            InkRule(3)
+            HStack(spacing: 44) {
+                VStack(alignment: .leading, spacing: 18) {
+                    if step == .tryOut {
+                        OnboardingTryOutList(current: OnboardingTryOut.current(
+                            isFocused: isWriting, isRecording: isRecording, hasSpoken: hasSpoken, hasText: state.hasText
+                        ))
+                        OnboardingShortcutChip(hotkey: hotkeyManager.selectedHotkey1)
+                    } else {
+                        Text(step.text)
+                            .ink(18, line: 25)
+                            .inkSoft()
+                            .fixedSize(horizontal: false, vertical: true)
+                        if hasContent { buttons }
                     }
                 }
-            }
-            
-            if showPermissions {
-                OnboardingPermissionsView(hasCompletedOnboarding: $hasCompletedOnboarding)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        .onAppear {
-            startAnimations()
-        }
-    }
-    
-    private func startAnimations() {
-        // Text fade in
-        withAnimation(.easeOut(duration: textAnimationDuration).delay(animationDelay)) {
-            textOpacity = 1
-        }
-        
-        // Show secondary elements
-        DispatchQueue.main.asyncAfter(deadline: .now() + animationDelay * 3) {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
-                showSecondaryElements = true
-            }
-        }
-    }
-}
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-// MARK: - Supporting Views
-struct TypewriterRoles: View {
-    private let roles = [
-        "Your Writing Assistant",
-        "Your Vibe-Coding Assistant",
-        "Works Everywhere on Mac with a click",
-        "100% offline & private",
-       
-    ]
-    
-    @State private var displayedText = ""
-    @State private var currentIndex = 0
-    @State private var showCursor = true
-    @State private var isTyping = false
-    @State private var isDeleting = false
-    
-    // Animation timing
-    private let typingSpeed = 0.05  // Time between each character
-    private let deleteSpeed = 0.03   // Faster deletion
-    private let pauseDuration = 1.0  // How long to show completed text
-    private let cursorBlinkSpeed = 0.6
-    
-    var body: some View {
-        VStack {
-            HStack(spacing: 0) {
-                Text(displayedText)
-                    .font(.system(size: 42, weight: .bold, design: .rounded))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                Color.accentColor,
-                                Color.accentColor.opacity(0.8),
-                                Color.white.opacity(0.9)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                
-                // Blinking cursor
-                Text("|")
-                    .font(.system(size: 42, weight: .bold, design: .rounded))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                Color.accentColor,
-                                Color.accentColor.opacity(0.8)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .opacity(showCursor ? 1 : 0)
-                    .animation(.easeInOut(duration: cursorBlinkSpeed).repeatForever(), value: showCursor)
-            }
-            .multilineTextAlignment(.center)
-            .shadow(color: Color.accentColor.opacity(0.5), radius: 15, x: 0, y: 0)
-            .padding(.horizontal)
-        }
-        .frame(maxWidth: .infinity)
-        .onAppear {
-            startTypingAnimation()
-            // Start cursor blinking
-            withAnimation(.easeInOut(duration: cursorBlinkSpeed).repeatForever()) {
-                showCursor.toggle()
-            }
-        }
-    }
-    
-    private func startTypingAnimation() {
-        guard currentIndex < roles.count else { return }
-        let targetText = roles[currentIndex]
-        isTyping = true
-        
-        // Type out the text
-        var charIndex = 0
-        func typeNextCharacter() {
-            guard charIndex < targetText.count else {
-                // Typing complete, pause then delete
-                isTyping = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + pauseDuration) {
-                    startDeletingAnimation()
+                VStack(alignment: .leading, spacing: 18) {
+                    content
+                    if !hasContent || step == .tryOut { buttons }
                 }
-                return
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            
-            let nextChar = String(targetText[targetText.index(targetText.startIndex, offsetBy: charIndex)])
-            displayedText += nextChar
-            charIndex += 1
-            
-            // Schedule next character
-            DispatchQueue.main.asyncAfter(deadline: .now() + typingSpeed) {
-                typeNextCharacter()
-            }
+            .padding(.horizontal, 44)
+            .padding(.vertical, 30)
+            .frame(minHeight: 187)
         }
-        
-        typeNextCharacter()
+        .background(Ink.paper)
     }
-    
-    private func startDeletingAnimation() {
-        isDeleting = true
-        
-        func deleteNextCharacter() {
-            guard !displayedText.isEmpty else {
-                isDeleting = false
-                currentIndex = (currentIndex + 1) % roles.count
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    startTypingAnimation()
-                }
-                return
-            }
-            
-            displayedText.removeLast()
-            
-            // Schedule next deletion
-            DispatchQueue.main.asyncAfter(deadline: .now() + deleteSpeed) {
-                deleteNextCharacter()
+
+    /// Whether the right column shows more than the buttons.
+    private var hasContent: Bool {
+        switch step {
+        case .welcome: false
+        case .microphone, .accessibility, .screen: state.hasAccess(for: step)
+        case .shortcut, .model, .tryOut: true
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if hasContent {
+            switch step {
+            case .welcome: EmptyView()
+            case .microphone: OnboardingMicrophonePicker(devices: audioDevices)
+            case .accessibility, .screen: OnboardingAccessNote()
+            case .shortcut: OnboardingShortcutPanel(hotkeyManager: hotkeyManager)
+            case .model: OnboardingModelBox(model: model, state: state.model, progress: downloaded)
+            case .tryOut: OnboardingTextArea(text: $transcribedText, isWriting: $isWriting)
             }
         }
-        
-        deleteNextCharacter()
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 22) {
+            let main = state.button(for: step)
+            InkButton(main.title, size: .huge, height: 58) { perform(main.action) }
+                .disabled(!main.isEnabled)
+            if let skip = state.skip(for: step) {
+                Button(skip.title) { perform(skip.action) }
+                    .buttonStyle(OnboardingSkipStyle())
+            }
+        }
+    }
+
+    // MARK: - State
+
+    private var isRecording: Bool { whisperState.recordingState == .recording }
+
+    private var downloaded: Double { whisperState.downloadProgress[model.name] ?? 0 }
+
+    private var state: OnboardingState {
+        OnboardingState(
+            microphone: microphone,
+            hasAccessibility: permissions.isAccessibilityEnabled,
+            hasScreenRecording: permissions.isScreenRecordingEnabled,
+            hasShortcut: !sign.isEmpty,
+            model: .init(
+                isDownloading: isDownloading,
+                isOnDisk: isOnDisk,
+                isDefault: whisperState.currentTranscriptionModel?.name == model.name,
+                hasFailed: downloadFailed
+            ),
+            hasText: !transcribedText.isEmpty
+        )
+    }
+
+    private var microphone: OnboardingState.Microphone {
+        switch permissions.audioPermissionStatus {
+        case .authorized: .allowed
+        case .notDetermined: .missing
+        default: .refused
+        }
+    }
+
+    private var isOnDisk: Bool { whisperState.isParakeetModelDownloaded(model) }
+
+    // MARK: - Actions
+
+    private func perform(_ action: OnboardingButton.Action) {
+        switch action {
+        case .next:
+            guard let next = step.next else { return }
+            step = next
+            AccessibilityNotification.ScreenChanged().post()
+        case .finish: hasCompletedOnboarding = true
+        case .askForAccess: askForAccess()
+        case .openMicrophoneSettings: openSettings("Privacy_Microphone")
+        case .download: download()
+        case .setDefault: whisperState.setDefaultTranscriptionModel(model)
+        }
+    }
+
+    private func askForAccess() {
+        switch step {
+        case .microphone:
+            permissions.requestAudioPermission()
+        case .accessibility:
+            let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+            AXIsProcessTrustedWithOptions(options)
+        case .screen:
+            permissions.requestScreenRecordingPermission()
+            // Also open System Settings, because macOS shows its question only once.
+            openSettings("Privacy_ScreenCapture")
+        default: break
+        }
+    }
+
+    private func openSettings(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Access is given in System Settings, so look again and again while its step is on screen.
+    private func watchPermission() async {
+        while !Task.isCancelled {
+            switch step {
+            case .microphone where !state.hasAccess(for: step): permissions.checkAudioPermissionStatus()
+            case .accessibility where !state.hasAccess(for: step): permissions.checkAccessibilityPermissions()
+            case .screen where !state.hasAccess(for: step): permissions.checkScreenRecordingPermission()
+            default: return
+            }
+            try? await Task.sleep(for: .seconds(0.5))
+        }
+    }
+
+    /// The download goes on when its step is skipped, and the model becomes the default once it is there.
+    private func download() {
+        isDownloading = true
+        downloadFailed = false
+        Task {
+            await whisperState.downloadParakeetModel(model)
+            if isOnDisk {
+                whisperState.setDefaultTranscriptionModel(model)
+            } else {
+                downloadFailed = true
+            }
+            isDownloading = false
+        }
     }
 }
 
-struct SkipButton: View {
-    let text: String
-    let action: () -> Void
-    
-    var body: some View {
-        Text(text)
-            .font(.system(size: 13, weight: .regular))
-            .foregroundColor(.white.opacity(0.2))
-            .onTapGesture(perform: action)
-    }
-}
+/// Quiet text next to the main button.
+private struct OnboardingSkipStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
 
-struct OnboardingBackgroundView: View {
-    @State private var glowOpacity: CGFloat = 0
-    @State private var glowScale: CGFloat = 0.8
-    @State private var particlesActive = false
-    
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                // Base background with black gradient
-                Color.black
-                    .overlay(
-                        LinearGradient(
-                            colors: [
-                                Color.black,
-                                Color.black.opacity(0.8),
-                                Color.black.opacity(0.6)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                
-                // Animated glow effect
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: min(geometry.size.width, geometry.size.height) * 0.4)
-                    .blur(radius: 100)
-                    .opacity(glowOpacity)
-                    .scaleEffect(glowScale)
-                    .position(
-                        x: geometry.size.width * 0.5,
-                        y: geometry.size.height * 0.3
-                    )
-                
-                // Enhanced particles with reduced opacity
-                ParticlesView(isActive: $particlesActive)
-                    .opacity(0.2)
-                    .drawingGroup()
-            }
-        }
-        .onAppear {
-            startAnimations()
-        }
-    }
-    
-    private func startAnimations() {
-        // Glow animation
-        withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-            glowOpacity = 0.3
-            glowScale = 1.2
-        }
-        
-        // Start particles
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            particlesActive = true
+    private struct Face: View {
+        let configuration: Configuration
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .font(InkFont.font(15))
+                .underline(isHovered)
+                .foregroundStyle(isHovered ? Ink.ink : Ink.soft)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .onHover { isHovered = $0 }
         }
     }
 }
-
-// MARK: - Particles
-struct ParticlesView: View {
-    @Binding var isActive: Bool
-    let particleCount = 60 // Increased particle count
-    
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            Canvas { context, size in
-                let timeOffset = timeline.date.timeIntervalSinceReferenceDate
-                
-                for i in 0..<particleCount {
-                    let position = particlePosition(index: i, time: timeOffset, size: size)
-                    let opacity = particleOpacity(index: i, time: timeOffset)
-                    let scale = particleScale(index: i, time: timeOffset)
-                    
-                    context.opacity = opacity
-                    context.fill(
-                        Circle().path(in: CGRect(
-                            x: position.x - scale/2,
-                            y: position.y - scale/2,
-                            width: scale,
-                            height: scale
-                        )),
-                        with: .color(.white)
-                    )
-                }
-            }
-        }
-        .opacity(isActive ? 1 : 0)
-    }
-    
-    private func particlePosition(index: Int, time: TimeInterval, size: CGSize) -> CGPoint {
-        let relativeIndex = Double(index) / Double(particleCount)
-        let speed = 0.3 // Slower, more graceful movement
-        let radius = min(size.width, size.height) * 0.45
-        
-        let angle = time * speed + relativeIndex * .pi * 4
-        let x = sin(angle) * radius + size.width * 0.5
-        let y = cos(angle * 0.5) * radius + size.height * 0.5
-        
-        return CGPoint(x: x, y: y)
-    }
-    
-    private func particleOpacity(index: Int, time: TimeInterval) -> Double {
-        let relativeIndex = Double(index) / Double(particleCount)
-        return (sin(time + relativeIndex * .pi * 2) + 1) * 0.3 // Reduced opacity for subtlety
-    }
-    
-    private func particleScale(index: Int, time: TimeInterval) -> CGFloat {
-        let relativeIndex = Double(index) / Double(particleCount)
-        let baseScale: CGFloat = 3
-        return baseScale + sin(time * 2 + relativeIndex * .pi) * 2
-    }
-}
-
-// MARK: - Button Style
-struct ScaleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
-    }
-}
-
-// MARK: - Preview
-#Preview {
-    OnboardingView(hasCompletedOnboarding: .constant(false))
-} 
-

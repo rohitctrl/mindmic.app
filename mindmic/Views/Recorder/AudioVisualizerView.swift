@@ -6,7 +6,7 @@ struct AudioVisualizer: View {
     let isActive: Bool
     
     private let barCount = 12
-    private let minHeight: CGFloat = 5
+    private let minHeight: CGFloat = 4
     private let maxHeight: CGFloat = 32
     private let barWidth: CGFloat = 3.5
     private let barSpacing: CGFloat = 2.3
@@ -33,7 +33,7 @@ struct AudioVisualizer: View {
     var body: some View {
         HStack(spacing: barSpacing) {
             ForEach(0..<barCount, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 1.7)
+                Rectangle()
                     .fill(color)
                     .frame(width: barWidth, height: barHeights[index])
             }
@@ -66,7 +66,8 @@ struct AudioVisualizer: View {
             // Use randomized sensitivity
             let sensitivityAdjustedLevel = adjustedLevel * positionMultiplier * sensitivityMultipliers[i]
             
-            let targetHeight = minHeight + CGFloat(sensitivityAdjustedLevel) * range
+            // Loud speech must not push a bar out of the recorder.
+            let targetHeight = min(maxHeight, minHeight + CGFloat(sensitivityAdjustedLevel) * range)
             
             let isDecaying = targetHeight < targetHeights[i]
             let smoothingFactor: CGFloat = isDecaying ? 0.6 : 0.3 // Adjusted smoothing
@@ -97,14 +98,14 @@ struct AudioVisualizer: View {
 struct StaticVisualizer: View {
     private let barCount = 12
     private let barWidth: CGFloat = 3.5
-    private let staticHeight: CGFloat = 5.0 
+    private let staticHeight: CGFloat = 4
     private let barSpacing: CGFloat = 2.3
     let color: Color
     
     var body: some View {
         HStack(spacing: barSpacing) {
             ForEach(0..<barCount, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 1.7)
+                Rectangle()
                     .fill(color)
                     .frame(width: barWidth, height: staticHeight)
             }

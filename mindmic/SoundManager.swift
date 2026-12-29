@@ -9,6 +9,21 @@ class SoundManager {
     private var stopSound: AVAudioPlayer?
     private var escSound: AVAudioPlayer?
     
+    enum Volume: String, CaseIterable {
+        case quiet = "Quiet", normal = "Normal", loud = "Loud", loudest = "Loudest"
+        
+        var factor: Float {
+            switch self {
+            case .quiet: 0.4
+            case .normal: 1
+            case .loud: 1.7
+            case .loudest: 2.5
+            }
+        }
+    }
+    
+    static let volumeKey = "SoundFeedbackVolume"
+    @AppStorage(SoundManager.volumeKey) private var volume = Volume.normal
     @AppStorage("isSoundFeedbackEnabled") private var isSoundFeedbackEnabled = true
     
     private init() {
@@ -51,19 +66,19 @@ class SoundManager {
     
     func playStartSound() {
         guard isSoundFeedbackEnabled else { return }
-        startSound?.volume = 0.4
+        startSound?.volume = 0.4 * volume.factor
         startSound?.play()
     }
     
     func playStopSound() {
         guard isSoundFeedbackEnabled else { return }
-        stopSound?.volume = 0.4
+        stopSound?.volume = 0.4 * volume.factor
         stopSound?.play()
     }
     
     func playEscSound() {
         guard isSoundFeedbackEnabled else { return }
-        escSound?.volume = 0.3
+        escSound?.volume = 0.3 * volume.factor
         escSound?.play()
     }
     

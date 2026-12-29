@@ -118,46 +118,29 @@ struct WaveformView: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 if isLoading {
-                    VStack {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Generating waveform...")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
+                    HStack(spacing: 10) {
+                        InkBusyDots()
+                        Text("Generating waveform...").inkNote()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    HStack(spacing: 1) {
-                        ForEach(0..<samples.count, id: \.self) { index in
-                            WaveformBar(
-                                sample: samples[index],
-                                isPlayed: CGFloat(index) / CGFloat(samples.count) <= CGFloat(currentTime / duration),
-                                totalBars: samples.count,
-                                geometryWidth: geometry.size.width,
-                                isHovering: isHovering,
-                                hoverProgress: hoverLocation / geometry.size.width
-                            )
-                        }
-                    }
-                    .frame(maxHeight: .infinity)
-                    .padding(.horizontal, 2)
+                    bars
                     
                     if isHovering {
-                        Text(formatTime(duration * Double(hoverLocation / geometry.size.width)))
-                            .font(.system(size: 12, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.accentColor))
-                            .offset(x: max(0, min(hoverLocation - 30, geometry.size.width - 60)))
-                            .offset(y: -30)
-                        
                         Rectangle()
-                            .fill(Color.accentColor)
+                            .fill(Ink.ink)
                             .frame(width: 2)
-                            .frame(maxHeight: .infinity)
-                            .offset(x: hoverLocation)
+                            .offset(x: hoverLocation - 1)
+                        
+                        Text(formatTime(duration * progress(at: hoverLocation, in: geometry.size.width)))
+                            .ink(13, .bold, line: 18)
+                            .monospacedDigit()
+                            .foregroundStyle(Ink.onInk)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Ink.ink)
+                            .fixedSize()
+                            .position(x: max(24, min(hoverLocation, geometry.size.width - 24)), y: -14)
                     }
                 }
             }
@@ -166,27 +149,48 @@ struct WaveformView: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         if !isLoading {
-                            hoverLocation = value.location.x
-                            onSeek(Double(value.location.x / geometry.size.width) * duration)
+                            hoverLocation = max(0, min(value.location.x, geometry.size.width))
+                            onSeek(progress(at: value.location.x, in: geometry.size.width) * duration)
                         }
                     }
             )
             .onHover { hovering in
-                if !isLoading {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isHovering = hovering
-                    }
-                }
+                if !isLoading { isHovering = hovering }
             }
             .onContinuousHover { phase in
                 if !isLoading {
                     if case .active(let location) = phase {
-                        hoverLocation = location.x
+                        hoverLocation = max(0, min(location.x, geometry.size.width))
                     }
                 }
             }
         }
-        .frame(height: 56)
+        .frame(height: 38)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(formatTime(currentTime)) of \(formatTime(duration))")
+        .accessibilityAdjustableAction { direction in
+            onSeek(max(0, min(duration, currentTime + (direction == .increment ? 5 : -5))))
+        }
+    }
+    
+    /// As many bars as fit, each as high as the loudest sample it stands for. What was played is pink.
+    private var bars: some View {
+        Canvas { context, size in
+            let pitch: CGFloat = 7.1
+            let count = min(samples.count, Int(size.width / pitch))
+            for index in 0..<max(0, count) {
+                let loudest = samples[(index * samples.count / count)..<((index + 1) * samples.count / count)].max() ?? 0
+                let height = max(4, CGFloat(loudest) * size.height)
+                let isPlayed = duration > 0 && (Double(index) + 0.5) / Double(count) <= currentTime / duration
+                let bar = CGRect(x: CGFloat(index) * pitch, y: (size.height - height) / 2, width: 4, height: height)
+                context.fill(Path(bar), with: .color(isPlayed ? Ink.hot : Ink.line))
+            }
+        }
+    }
+    
+    private func progress(at x: CGFloat, in width: CGFloat) -> Double {
+        width > 0 ? Double(max(0, min(1, x / width))) : 0
     }
     
     private func formatTime(_ time: TimeInterval) -> String {
@@ -196,45 +200,9 @@ struct WaveformView: View {
     }
 }
 
-struct WaveformBar: View {
-    let sample: Float
-    let isPlayed: Bool
-    let totalBars: Int
-    let geometryWidth: CGFloat
-    let isHovering: Bool
-    let hoverProgress: CGFloat
-    
-    private var isNearHover: Bool {
-        let barPosition = geometryWidth / CGFloat(totalBars)
-        let hoverPosition = hoverProgress * geometryWidth
-        return abs(barPosition - hoverPosition) < 20
-    }
-    
-    var body: some View {
-        Capsule()
-            .fill(
-                LinearGradient(
-                    colors: [
-                        isPlayed ? Color.accentColor : Color.accentColor.opacity(0.3),
-                        isPlayed ? Color.accentColor.opacity(0.8) : Color.accentColor.opacity(0.2)
-                    ],
-                    startPoint: .bottom,
-                    endPoint: .top
-                )
-            )
-            .frame(
-                width: max((geometryWidth / CGFloat(totalBars)) - 1, 1),
-                height: max(CGFloat(sample) * 40, 3)
-            )
-            .scaleEffect(y: isHovering && isNearHover ? 1.2 : 1.0)
-            .animation(.interpolatingSpring(stiffness: 300, damping: 15), value: isHovering && isNearHover)
-    }
-}
-
 struct AudioPlayerView: View {
     let url: URL
     @StateObject private var playerManager = AudioPlayerManager()
-    @State private var isHovering = false
     @State private var isRetranscribing = false
     @State private var showRetranscribeSuccess = false
     @State private var showRetranscribeError = false
@@ -247,151 +215,71 @@ struct AudioPlayerView: View {
     }
     
     var body: some View {
-        VStack(spacing: 16) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform")
-                        .foregroundStyle(Color.accentColor)
-                    Text("Recording")
-                        .font(.system(size: 14, weight: .medium))
+        HStack(spacing: 12) {
+            InkButton(icon: playerManager.isPlaying ? .pause : .play, name: playerManager.isPlaying ? "Pause" : "Play", kind: .filled) {
+                if playerManager.isPlaying {
+                    playerManager.pause()
+                } else {
+                    playerManager.play()
                 }
-                .foregroundColor(.secondary)
-                
-                Spacer()
-                
-                Text(formatTime(playerManager.duration))
-                    .font(.system(size: 14, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundColor(.secondary)
             }
             
-            VStack(spacing: 16) {
-                WaveformView(
-                    samples: playerManager.waveformSamples,
-                    currentTime: playerManager.currentTime,
-                    duration: playerManager.duration,
-                    isLoading: playerManager.isLoadingWaveform,
-                    onSeek: { playerManager.seek(to: $0) }
-                )
-                
-                HStack(spacing: 20) {
-                    Button(action: showInFinder) {
-                        Circle()
-                            .fill(Color.orange.opacity(0.1))
-                            .frame(width: 44, height: 44)
-                            .overlay(
-                                Image(systemName: "folder")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(Color.orange)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Show in Finder")
-                    
-                    Button(action: {
-                        if playerManager.isPlaying {
-                            playerManager.pause()
-                        } else {
-                            playerManager.play()
-                        }
-                    }) {
-                        Circle()
-                            .fill(Color.accentColor.opacity(0.1))
-                            .frame(width: 44, height: 44)
-                            .overlay(
-                                Image(systemName: playerManager.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(Color.accentColor)
-                                    .contentTransition(.symbolEffect(.replace.downUp))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .scaleEffect(isHovering ? 1.05 : 1.0)
-                    .onHover { hovering in
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                            isHovering = hovering
-                        }
-                    }
-                    
-                    Button(action: retranscribeAudio) {
-                        Circle()
-                            .fill(Color.green.opacity(0.1))
-                            .frame(width: 44, height: 44)
-                            .overlay(
-                                Group {
-                                    if isRetranscribing {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                    } else if showRetranscribeSuccess {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundStyle(Color.green)
-                                    } else {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundStyle(Color.green)
-                                    }
-                                }
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isRetranscribing)
-                    .help("Retranscribe this audio")
-                    
-                    Text(formatTime(playerManager.currentTime))
-                        .font(.system(size: 14, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
+            WaveformView(
+                samples: playerManager.waveformSamples,
+                currentTime: playerManager.currentTime,
+                duration: playerManager.duration,
+                isLoading: playerManager.isLoadingWaveform,
+                onSeek: { playerManager.seek(to: $0) }
+            )
+            
+            Text("\(formatTime(playerManager.currentTime)) / \(formatTime(playerManager.duration))")
+                .ink(14, .semibold, line: 20)
+                .monospacedDigit()
+                .fixedSize()
+                .padding(.trailing, 6)
+            
+            Button(action: retranscribeAudio) {
+                if isRetranscribing {
+                    InkBusyDots(size: 4, spacing: 2)
+                } else {
+                    InkSymbol(showRetranscribeSuccess ? .tick : .redo, size: 16)
                 }
             }
+            .buttonStyle(InkButtonStyle(kind: .outlined, size: .medium, square: true))
+            .disabled(isRetranscribing)
+            .accessibilityLabel("Retranscribe this audio")
+            .help("Retranscribe this audio")
+            
+            InkButton(icon: .folder, name: "Show in Finder", action: showInFinder)
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 16)
         .onAppear {
             playerManager.loadAudio(from: url)
         }
-        .overlay(
-            VStack {
-                if showRetranscribeSuccess {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
-                        Text("Retranscription successful")
-                            .font(.system(size: 14, weight: .medium))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.green.opacity(0.1))
-                            .stroke(Color.green.opacity(0.2), lineWidth: 1)
-                    )
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                
-                if showRetranscribeError {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundColor(.red)
-                        Text(errorMessage.isEmpty ? "Retranscription failed" : errorMessage)
-                            .font(.system(size: 14, weight: .medium))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.red.opacity(0.1))
-                            .stroke(Color.red.opacity(0.2), lineWidth: 1)
-                    )
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                
-                Spacer()
+        .overlay(alignment: .leading) {
+            if showRetranscribeSuccess {
+                notice("Retranscription successful", icon: .tick, isGood: true)
+            } else if showRetranscribeError {
+                notice(errorMessage.isEmpty ? "Retranscription failed" : errorMessage, icon: .warning, isGood: false)
             }
-            .padding(.top, 16)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: showRetranscribeSuccess)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: showRetranscribeError)
-        )
+        }
+        .animation(.easeOut(duration: 0.15), value: showRetranscribeSuccess)
+        .animation(.easeOut(duration: 0.15), value: showRetranscribeError)
+    }
+    
+    /// Covers the waveform for a moment and tells how running it again went.
+    private func notice(_ message: String, icon: InkIcon, isGood: Bool) -> some View {
+        HStack(spacing: 9) {
+            InkSymbol(icon, size: 18, weight: 2.4)
+            Text(message).ink(15, .semibold, line: 20).lineLimit(2)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .foregroundStyle(isGood ? Ink.onGreen : Ink.ink)
+        .background(isGood ? Ink.green : Ink.paper)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+        // Next to the play button
+        .padding(.leading, 48)
+        .transition(.opacity)
     }
     
     private func formatTime(_ time: TimeInterval) -> String {

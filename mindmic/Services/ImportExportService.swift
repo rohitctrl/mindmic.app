@@ -184,8 +184,7 @@ class ImportExportService {
                     // Import Custom Models
                     if let modelsToImport = importedSettings.customCloudModels {
                         let customModelManager = CustomModelManager.shared
-                        customModelManager.customModels = modelsToImport
-                        customModelManager.saveCustomModels() // Ensure they are persisted
+                        customModelManager.replaceAll(with: modelsToImport)
                         whisperState.refreshAllAvailableModels() // Refresh the UI
                         print("Successfully imported \(modelsToImport.count) custom models.")
                     } else {
@@ -290,32 +289,26 @@ class ImportExportService {
 
     private func showAlert(title: String, message: String) {
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = title
-            alert.informativeText = message
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "OK")
-            alert.runModal()
+            InkNotices.shared.show(title, message: message)
         }
     }
 
     private func showRestartAlert(message: String) {
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Import Successful"
-            alert.informativeText = message + "\n\nIMPORTANT: If you were using AI enhancement features, please make sure to reconfigure your API keys in the Enhancement section.\n\nIt is recommended to restart Mindmic for all changes to take full effect."
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Configure API Keys")
-            
-            let response = alert.runModal()
-            if response == .alertSecondButtonReturn {
-                NotificationCenter.default.post(
-                    name: .navigateToDestination,
-                    object: nil,
-                    userInfo: ["destination": "Enhancement"]
-                )
-            }
+            InkNotices.shared.show(
+                "Import Successful",
+                message: message + "\n\nIMPORTANT: If you were using AI enhancement features, please make sure to reconfigure your API keys in the Enhancement section.\n\nIt is recommended to restart Mindmic for all changes to take full effect.",
+                actions: [
+                    InkAlertAction("Configure API Keys", .cancel) {
+                        NotificationCenter.default.post(
+                            name: .navigateToDestination,
+                            object: nil,
+                            userInfo: ["destination": "Enhancement"]
+                        )
+                    },
+                    .ok,
+                ]
+            )
         }
     }
 }

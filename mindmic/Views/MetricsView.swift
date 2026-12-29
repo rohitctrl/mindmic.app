@@ -17,36 +17,20 @@ struct MetricsView: View {
     }
     
     var body: some View {
-        VStack {
+        VStack(spacing: 0) {
             // Trial Message
             if case .trial(let daysRemaining) = licenseViewModel.licenseState {
                 TrialMessageView(
-                    message: "You have \(daysRemaining) days left in your trial",
+                    message: "You have \(daysRemaining) \(daysRemaining == 1 ? "day" : "days") left in your trial",
                     type: daysRemaining <= 2 ? .warning : .info,
-                    onAddLicenseKey: {
-                        // Post notification to navigate to Mindmic Pro tab
-                        NotificationCenter.default.post(
-                            name: .navigateToDestination,
-                            object: nil,
-                            userInfo: ["destination": "Mindmic Pro"]
-                        )
-                    }
+                    onAddLicenseKey: showLicensePage
                 )
-                .padding()
             } else if case .trialExpired = licenseViewModel.licenseState {
                 TrialMessageView(
-                    message: "Your trial has expired. Upgrade to continue using Mindmic",
+                    message: "Your trial has ended. Buy a license to keep dictating. Your History and settings stay open.",
                     type: .expired,
-                    onAddLicenseKey: {
-                        // Also allow navigation from expired state
-                        NotificationCenter.default.post(
-                            name: .navigateToDestination,
-                            object: nil,
-                            userInfo: ["destination": "Mindmic Pro"]
-                        )
-                    }
+                    onAddLicenseKey: showLicensePage
                 )
-                .padding()
             }
             
             Group {
@@ -58,12 +42,24 @@ struct MetricsView: View {
                     MetricsSetupView()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(.controlBackgroundColor))
+        .background(Ink.paper)
+        .onAppear { licenseViewModel.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in licenseViewModel.refresh() }
         .task {
             // Ensure the model context is ready
             hasLoadedData = true
         }
+    }
+    
+    /// Switches to the Mindmic Pro page.
+    private func showLicensePage() {
+        NotificationCenter.default.post(
+            name: .navigateToDestination,
+            object: nil,
+            userInfo: ["destination": "Mindmic Pro"]
+        )
     }
     
     private var isSetupComplete: Bool {

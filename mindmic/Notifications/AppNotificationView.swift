@@ -6,9 +6,14 @@ struct AppNotificationView: View {
     let duration: TimeInterval
     let onClose: () -> Void
     let onTap: (() -> Void)?
-    
+    /// A button for a question.
+    var action: (title: String, run: () -> Void)?
+    /// Runs when the user closes the notice, but not when its time is up.
+    var onDecline: (() -> Void)?
+
     @State private var progress: Double = 1.0
     @State private var timer: Timer?
+    @State private var isCloseHovered = false
 
     enum NotificationType {
         case error
@@ -16,105 +21,105 @@ struct AppNotificationView: View {
         case info
         case success
 
-        var iconName: String {
+        fileprivate var icon: InkIcon {
             switch self {
-            case .error: return "xmark.octagon.fill"
-            case .warning: return "exclamationmark.triangle.fill"
-            case .info: return "info.circle.fill"
-            case .success: return "checkmark.circle.fill"
+            case .error: .cross
+            case .warning: .warning
+            case .info: .info
+            case .success: .tick
             }
         }
 
-        var iconColor: Color {
+        /// The square behind the icon.
+        fileprivate var ground: Color {
             switch self {
-            case .error: return .red
-            case .warning: return .yellow
-            case .info: return .blue
-            case .success: return .green
+            case .error: RecorderInk.pink
+            case .warning: RecorderInk.text
+            case .info: Ink.Shades.paper.fixed
+            case .success: Ink.Shades.green.fixed
+            }
+        }
+
+        /// What the icon means, for people who don't see it.
+        fileprivate var name: String {
+            switch self {
+            case .error: "Error"
+            case .warning: "Warning"
+            case .info: "Info"
+            case .success: "Success"
             }
         }
     }
 
-    var body: some View {
-        ZStack {
-            HStack(alignment: .center, spacing: 12) {
-                // Type icon
-                Image(systemName: type.iconName)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(type.iconColor)
-                    .frame(width: 20, height: 20)
+    private static let iconWidth: CGFloat = 44
 
-                // Single message text
-                Text(title)
-                    .font(.system(size: 12))
-                    .fontWeight(.medium)
-                    .foregroundColor(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                
-                Spacer()
-                
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
+    var body: some View {
+        HStack(spacing: 0) {
+            InkSymbol(type.icon, size: 19, weight: type == .error || type == .success ? 2.8 : 2)
+                .foregroundStyle(type == .success ? Ink.Shades.onGreen.fixed : RecorderInk.ground)
+                .frame(width: Self.iconWidth)
+                .frame(maxHeight: .infinity)
+                .background(type.ground)
+                .accessibilityLabel(type.name)
+
+            // Single message text
+            Text(title)
+                .ink(12.5, .semibold, tracking: -0.015, line: 15)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 7)
+                .padding(.leading, 12)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+
+            if let action {
+                Button {
+                    onClose()
+                    action.run()
+                } label: {
+                    Text(action.title)
+                        .ink(12.5, .semibold, tracking: -0.015, line: 15)
+                        .foregroundStyle(RecorderInk.ground)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(RecorderInk.pink)
                 }
-                .buttonStyle(PlainButtonStyle())
-                .frame(width: 16, height: 16)
+                .buttonStyle(InkBareStyle())
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+
+            Button {
+                onDecline?()
+                onClose()
+            } label: {
+                InkSymbol(.cross, size: 10, weight: 2.4)
+                    .foregroundStyle(isCloseHovered ? RecorderInk.pink : RecorderInk.text)
+                    .frame(width: 38)
+                    .frame(maxHeight: .infinity)
+            }
+            .buttonStyle(InkBareStyle())
+            .onHover { isCloseHovered = $0 }
+            .accessibilityLabel("Close")
         }
-        .frame(minWidth: 280, maxWidth: 380, minHeight: 44)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.clear)
-                .background(
-                    ZStack {
-                        // Base dark background
-                        Color.black.opacity(0.9)
-                        
-                        // Subtle gradient overlay
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(0.95),
-                                Color(red: 0.15, green: 0.15, blue: 0.15).opacity(0.9)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        
-                        // Very subtle visual effect for depth
-                        VisualEffectView(material: .hudWindow, blendingMode: .withinWindow)
-                            .opacity(0.05)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                )
-        )
-        .overlay(
-            // Subtle inner border
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5)
-        )
-        .overlay(
-            VStack {
-                Spacer()
-                GeometryReader { geometry in
-                    Rectangle()
-                        .fill(type.iconColor.opacity(0.8))
-                        .frame(width: geometry.size.width * max(0, progress), height: 2)
-                        .animation(.linear(duration: 0.1), value: progress)
-                }
-                .frame(height: 2)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        )
+        .foregroundStyle(RecorderInk.text)
+        .frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RecorderInk.ground)
+        // How long the notice still stays.
+        .overlay(alignment: .bottomLeading) {
+            Rectangle()
+                .fill(RecorderInk.pink)
+                .frame(width: (360 - Self.iconWidth) * max(0, progress), height: 2.5)
+                .animation(.linear(duration: 0.1), value: progress)
+                .padding(.leading, Self.iconWidth)
+                .accessibilityHidden(true)
+        }
         .onAppear {
             startProgressTimer()
         }
         .onDisappear {
             timer?.invalidate()
         }
+        .contentShape(Rectangle())
         .onTapGesture {
             if let onTap = onTap {
                 onTap()
@@ -122,12 +127,12 @@ struct AppNotificationView: View {
             }
         }
     }
-    
+
     private func startProgressTimer() {
         let updateInterval: TimeInterval = 0.1
         let totalSteps = duration / updateInterval
         let stepDecrement = 1.0 / totalSteps
-        
+
         timer = Timer.scheduledTimer(withTimeInterval: updateInterval, repeats: true) { _ in
             if progress > 0 {
                 progress = max(0, progress - stepDecrement)
@@ -138,4 +143,3 @@ struct AppNotificationView: View {
         }
     }
 }
-

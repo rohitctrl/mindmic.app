@@ -44,7 +44,7 @@ class DictionaryManager: ObservableObject {
         loadItems()
     }
     
-    private func loadItems() {
+    func loadItems() {
         guard let data = UserDefaults.standard.data(forKey: saveKey) else { return }
         
         if let savedItems = try? JSONDecoder().decode([DictionaryItem].self, from: data) {
@@ -82,6 +82,8 @@ class DictionaryManager: ObservableObject {
 struct DictionaryView: View {
     @StateObject private var dictionaryManager: DictionaryManager
     @ObservedObject var whisperPrompt: WhisperPrompt
+    @ObservedObject private var offlineWords = OfflineWordsModel.shared
+    @AppStorage(CorrectionWatcher.settingKey) private var learnsFromCorrections = true
     @State private var newWord = ""
     @State private var showAlert = false
     @State private var alertMessage = ""
@@ -92,69 +94,71 @@ struct DictionaryView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 0) {
             // Information Section
-            GroupBox {
-                Label {
-                    Text("Add words to help Mindmic recognize them properly. (Requires AI enhancement)")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundColor(.blue)
-                }
-            }
+            Text("Add names and terms Mindmic should spell your way. AI enhancement uses them, and Parakeet can too, without the internet.")
+                .inkBody()
+                .fixedSize(horizontal: false, vertical: true)
             
             // Input Section
             HStack(spacing: 8) {
-                TextField("Add word to dictionary", text: $newWord)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
-                    .onSubmit { addWords() }
-                
-                Button(action: addWords) {
-                    Image(systemName: "plus.circle.fill")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.blue)
-                        .font(.system(size: 16, weight: .semibold))
-                }
-                .buttonStyle(.borderless)
-                .disabled(newWord.isEmpty)
-                .help("Add word")
+                InkField("Add word to dictionary", text: $newWord, onSubmit: addWords)
+                InkButton(icon: .plus, name: "Add word", kind: .filled, height: 40, action: addWords)
+                    .disabled(newWord.isEmpty)
             }
+            .padding(.top, 12)
+            
+            InkRow("Offline with Parakeet", note: offlineNote) { offlineControl }
+                .padding(.top, 20)
+            InkRule.row
+            InkRow("Learn from corrections", note: "Fix a word right after Mindmic pastes it, and Mindmic offers to remember it. It looks at that text field for up to a minute, only on this Mac, and never at passwords.", isOn: $learnsFromCorrections)
+            InkRule.row
             
             // Words List
             if !dictionaryManager.items.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Dictionary Items (\(dictionaryManager.items.count))")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.secondary)
-                    
-                    ScrollView {
-                        let columns = [
-                            GridItem(.adaptive(minimum: 240, maximum: .infinity), spacing: 12)
-                        ]
-                        
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                            ForEach(dictionaryManager.items) { item in
-                                DictionaryItemView(item: item) {
-                                    dictionaryManager.removeWord(item.word)
-                                }
-                            }
+                Text("Dictionary Items (\(dictionaryManager.items.count))")
+                    .inkSubheading()
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 24)
+                
+                InkFlow(spacing: 10) {
+                    ForEach(dictionaryManager.items) { item in
+                        DictionaryItemView(item: item) {
+                            dictionaryManager.removeWord(item.word)
                         }
-                        .padding(.vertical, 4)
                     }
-                    .frame(maxHeight: 200)
                 }
-                .padding(.top, 4)
+                .padding(.top, 14)
             }
         }
-        .padding()
-        .alert("Dictionary", isPresented: $showAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(alertMessage)
+        .onReceive(NotificationCenter.default.publisher(for: .dictionaryDidChange)) { _ in dictionaryManager.loadItems() }
+        .inkAlert("Dictionary", message: alertMessage, isPresented: $showAlert)
+    }
+    
+    private var offlineNote: String {
+        switch offlineWords.state {
+        case .missing: "Needs one more model, a 100 MB download. It listens for your words on this Mac."
+        case .downloading: "Downloading. You can keep using Mindmic."
+        case .installed: "On. Your words are corrected on this Mac, even without AI enhancement."
+        case .failed: "The download did not finish. Check your connection and try again."
+        }
+    }
+    
+    @ViewBuilder
+    private var offlineControl: some View {
+        switch offlineWords.state {
+        case .missing, .failed:
+            InkButton(offlineWords.state == .failed ? "Try again" : "Download", kind: .outlined, size: .small) {
+                Task { await offlineWords.download() }
+            }
+        case .downloading(let part):
+            InkProgressBar(value: part)
+                .frame(width: 140)
+                .accessibilityLabel("Download")
+        case .installed:
+            InkButton("Remove", kind: .outlined, size: .small) {
+                Task { await offlineWords.remove() }
+            }
         }
     }
     
@@ -193,41 +197,24 @@ struct DictionaryView: View {
 struct DictionaryItemView: View {
     let item: DictionaryItem
     let onDelete: () -> Void
-    @State private var isHovered = false
     
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Text(item.word)
-                .font(.system(size: 13))
+                .inkLabel()
                 .lineLimit(1)
-                .foregroundColor(.primary)
-            
-            Spacer(minLength: 8)
             
             Button(action: onDelete) {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isHovered ? .red : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
+                InkSymbol(.cross, size: 14, weight: 2.4)
+                    .padding(6)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(InkBareStyle())
+            .accessibilityLabel("Remove \(item.word)")
             .help("Remove word")
-            .onHover { hover in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isHovered = hover
-                }
-            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color(.windowBackgroundColor).opacity(0.4))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-        }
-        .shadow(color: Color.black.opacity(0.05), radius: 2, y: 1)
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .frame(height: 40)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
     }
-} 
+}

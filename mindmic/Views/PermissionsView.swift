@@ -51,6 +51,15 @@ class PermissionManager: ObservableObject {
         }
     }
     
+    /// Asks macOS first: only then is the app in the list that System Settings shows.
+    static func requestAccessibilityPermission() {
+        let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        guard !AXIsProcessTrustedWithOptions(options) else { return }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    
     func checkScreenRecordingPermission() {
         DispatchQueue.main.async {
             self.isScreenRecordingEnabled = CGPreflightScreenCaptureAccess()
@@ -83,114 +92,61 @@ class PermissionManager: ObservableObject {
 }
 
 struct PermissionCard: View {
-    let icon: String
+    let icon: InkIcon
     let title: String
     let description: String
     let isGranted: Bool
     let buttonTitle: String
     let buttonAction: () -> Void
     let checkPermission: () -> Void
-    var infoTipTitle: String?
-    var infoTipMessage: String?
-    var infoTipLink: String?
-    @State private var isRefreshing = false
+    var info: InkInfo?
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 16) {
-                // Icon with background
-                ZStack {
-                    Circle()
-                        .fill(isGranted ? Color.green.opacity(0.15) : Color.orange.opacity(0.15))
-                        .frame(width: 44, height: 44)
-                    
-                    Image(systemName: isGranted ? "\(icon).fill" : icon)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(isGranted ? .green : .orange)
-                        .symbolRenderingMode(.hierarchical)
-                }
+        VStack(spacing: 0) {
+            InkRule.row
+            HStack(alignment: .top, spacing: 18) {
+                InkSymbol(icon, size: 28)
+                    .foregroundStyle(isGranted ? Ink.onGreen : Ink.ink)
+                    .frame(width: 56, height: 56)
+                    .background(isGranted ? Ink.green : .clear)
+                    .overlay { if !isGranted { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) } }
+                    .accessibilityHidden(true)
                 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(title)
-                            .font(.headline)
-                        if let infoTipTitle = infoTipTitle, let infoTipMessage = infoTipMessage {
-                            InfoTip(
-                                title: infoTipTitle,
-                                message: infoTipMessage,
-                                learnMoreURL: infoTipLink ?? ""
-                            )
-                        }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 7) {
+                        Text(title).ink(20, .heavy, tracking: -0.035, line: 24)
+                            .accessibilityAddTraits(.isHeader)
+                        if let info { InkInfoButton(info: info, size: 17) }
                     }
-                    Text(description)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                    Text(description).inkNote(15)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 3)
+                    if !isGranted {
+                        InkButton(buttonTitle, icon: .right, size: .medium, action: buttonAction)
+                            .padding(.top, 12)
+                    }
                 }
-                
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 
                 // Status indicator with refresh
-                HStack(spacing: 12) {
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.5)) {
-                            isRefreshing = true
-                        }
-                        checkPermission()
-                        
-                        // Reset the animation after a delay
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                            isRefreshing = false
-                        }
-                    }) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .rotationEffect(.degrees(isRefreshing ? 360 : 0))
+                HStack(spacing: 14) {
+                    HStack(spacing: 8) {
+                        InkSymbol(isGranted ? .tick : .cross, size: 16, weight: 2.8)
+                        Text(isGranted ? "Granted" : "Not granted").ink(15, .bold, line: 21)
                     }
-                    .buttonStyle(.plain)
-                    .contentShape(Rectangle())
+                    .padding(.vertical, 3)
+                    .padding(.leading, isGranted ? 0 : 6)
+                    .padding(.trailing, isGranted ? 0 : 8)
+                    .foregroundStyle(isGranted ? Ink.ink : Ink.onPink)
+                    .background(isGranted ? .clear : Ink.pink)
+                    .accessibilityElement(children: .combine)
                     
-                    if isGranted {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(.green)
-                            .symbolRenderingMode(.hierarchical)
-                    } else {
-                        Image(systemName: "xmark.seal.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(.orange)
-                            .symbolRenderingMode(.hierarchical)
-                    }
+                    InkButton(icon: .redo, name: "Check again", size: .small, action: checkPermission)
                 }
+                .frame(height: 32)
             }
-            
-            if !isGranted {
-                Button(action: buttonAction) {
-                    HStack {
-                        Text(buttonTitle)
-                        Spacer()
-                        Image(systemName: "arrow.right")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.accentColor, Color.accentColor.opacity(0.8)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .cornerRadius(10)
-                }
-                .buttonStyle(.plain)
-            }
+            .padding(.vertical, 22)
         }
-        .padding()
-        .background(CardBackground(isSelected: false))
-        .cornerRadius(16)
-        .shadow(color: Color.black.opacity(0.05), radius: 5, y: 2)
     }
 }
 
@@ -199,108 +155,86 @@ struct PermissionsView: View {
     @StateObject private var permissionManager = PermissionManager()
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 32) {
-                // Header
-                VStack(spacing: 24) {
-                    Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.blue)
-                        .padding(20)
-                        .background(Circle()
-                            .fill(Color(.windowBackgroundColor).opacity(0.9))
-                            .shadow(color: .black.opacity(0.1), radius: 10, y: 5))
-                    
-                    VStack(spacing: 8) {
-                        Text("App Permissions")
-                            .font(.system(size: 28, weight: .bold))
-                        Text("Mindmic requires the following permissions to function properly")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 40)
-                .frame(maxWidth: .infinity)
+        InkPage {
+            InkHeader("Permissions", subtitle: "Mindmic requires the following permissions to function properly", art: .eye)
+        } content: {
+            // Permission Cards
+            InkRows {
+                // Keyboard Shortcut Permission
+                PermissionCard(
+                    icon: .keys,
+                    title: "Keyboard Shortcut",
+                    description: "Set up a keyboard shortcut to use Mindmic anywhere",
+                    isGranted: hotkeyManager.selectedHotkey1 != .none,
+                    buttonTitle: "Configure Shortcut",
+                    buttonAction: {
+                        NotificationCenter.default.post(
+                            name: .navigateToDestination,
+                            object: nil,
+                            userInfo: ["destination": "Settings"]
+                        )
+                    },
+                    checkPermission: { permissionManager.checkKeyboardShortcut() }
+                )
                 
-                // Permission Cards
-                VStack(spacing: 16) {
-                    // Keyboard Shortcut Permission
-                    PermissionCard(
-                        icon: "keyboard",
-                        title: "Keyboard Shortcut",
-                        description: "Set up a keyboard shortcut to use Mindmic anywhere",
-                        isGranted: hotkeyManager.selectedHotkey1 != .none,
-                        buttonTitle: "Configure Shortcut",
-                        buttonAction: {
-                            NotificationCenter.default.post(
-                                name: .navigateToDestination,
-                                object: nil,
-                                userInfo: ["destination": "Settings"]
-                            )
-                        },
-                        checkPermission: { permissionManager.checkKeyboardShortcut() }
-                    )
-                    
-                    // Audio Permission
-                    PermissionCard(
-                        icon: "mic",
-                        title: "Microphone Access",
-                        description: "Allow Mindmic to record your voice for transcription",
-                        isGranted: permissionManager.audioPermissionStatus == .authorized,
-                        buttonTitle: permissionManager.audioPermissionStatus == .notDetermined ? "Request Permission" : "Open System Settings",
-                        buttonAction: {
-                            if permissionManager.audioPermissionStatus == .notDetermined {
-                                permissionManager.requestAudioPermission()
-                            } else {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                                    NSWorkspace.shared.open(url)
-                                }
+                // Audio Permission
+                PermissionCard(
+                    icon: .mic,
+                    title: "Microphone Access",
+                    description: "Allow Mindmic to record your voice for transcription",
+                    isGranted: permissionManager.audioPermissionStatus == .authorized,
+                    buttonTitle: permissionManager.audioPermissionStatus == .notDetermined ? "Request Permission" : "Open System Settings",
+                    buttonAction: {
+                        if permissionManager.audioPermissionStatus == .notDetermined {
+                            permissionManager.requestAudioPermission()
+                        } else {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                                NSWorkspace.shared.open(url)
                             }
-                        },
-                        checkPermission: { permissionManager.checkAudioPermissionStatus() }
-                    )
-                    
-                    // Accessibility Permission
-                    PermissionCard(
-                        icon: "hand.raised",
+                        }
+                    },
+                    checkPermission: { permissionManager.checkAudioPermissionStatus() }
+                )
+                
+                // Accessibility Permission
+                PermissionCard(
+                    icon: .cursor,
+                    title: "Accessibility Access",
+                    description: "Allow Mindmic to paste transcribed text directly at your cursor position",
+                    isGranted: permissionManager.isAccessibilityEnabled,
+                    buttonTitle: "Open System Settings",
+                    buttonAction: { PermissionManager.requestAccessibilityPermission() },
+                    checkPermission: { permissionManager.checkAccessibilityPermissions() },
+                    info: InkInfo(
                         title: "Accessibility Access",
-                        description: "Allow Mindmic to paste transcribed text directly at your cursor position",
-                        isGranted: permissionManager.isAccessibilityEnabled,
-                        buttonTitle: "Open System Settings",
-                        buttonAction: {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        },
-                        checkPermission: { permissionManager.checkAccessibilityPermissions() },
-                        infoTipTitle: "Accessibility Access",
-                        infoTipMessage: "Mindmic uses Accessibility permissions to paste the transcribed text directly into other applications at your cursor's position. This allows for a seamless dictation experience across your Mac."
+                        message: "Mindmic uses Accessibility permissions to paste the transcribed text directly into other applications at your cursor's position. This allows for a seamless dictation experience across your Mac."
                     )
-                    
-                    // Screen Recording Permission
-                    PermissionCard(
-                        icon: "rectangle.on.rectangle",
+                )
+                
+                // Screen Recording Permission
+                PermissionCard(
+                    icon: .screen,
+                    title: "Screen Recording Access",
+                    description: "Allow Mindmic to understand context from your screen for transcript Enhancement",
+                    isGranted: permissionManager.isScreenRecordingEnabled,
+                    buttonTitle: "Request Permission",
+                    buttonAction: {
+                        permissionManager.requestScreenRecordingPermission()
+                        // After requesting, open system preferences as fallback
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    },
+                    checkPermission: { permissionManager.checkScreenRecordingPermission() },
+                    info: InkInfo(
                         title: "Screen Recording Access",
-                        description: "Allow Mindmic to understand context from your screen for transcript Enhancement",
-                        isGranted: permissionManager.isScreenRecordingEnabled,
-                        buttonTitle: "Request Permission",
-                        buttonAction: {
-                            permissionManager.requestScreenRecordingPermission()
-                            // After requesting, open system preferences as fallback
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        },
-                        checkPermission: { permissionManager.checkScreenRecordingPermission() },
-                        infoTipTitle: "Screen Recording Access",
-                        infoTipMessage: "Mindmic captures on-screen text to understand the context of your voice input, which significantly improves transcription accuracy. Your privacy is important: this data is processed locally and is not stored.",
-                        infoTipLink: "https://tryMindmic.com/docs/contextual-awareness"
+                        message: "Mindmic captures on-screen text to understand the context of your voice input, which significantly improves transcription accuracy. It only does this while Context Awareness is turned on in Enhancement. The text is read on your Mac and then becomes part of the request to your AI provider, which you can see in History."
                     )
-                }
+                )
             }
-            .padding(24)
+            .padding(.horizontal, 36)
+            .padding(.top, 8)
         }
-        .background(Color(NSColor.controlBackgroundColor))
         .onAppear {
             permissionManager.checkAllPermissions()
         }

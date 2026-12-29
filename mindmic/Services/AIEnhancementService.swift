@@ -73,10 +73,10 @@ class AIEnhancementService: ObservableObject {
     
     @Published var lastCapturedClipboard: String?
 
-    init(aiService: AIService = AIService(), modelContext: ModelContext) {
+    init(aiService: AIService = AIService(), modelContext: ModelContext, screenCaptureService: ScreenCaptureService? = nil) {
         self.aiService = aiService
         self.modelContext = modelContext
-        self.screenCaptureService = ScreenCaptureService()
+        self.screenCaptureService = screenCaptureService ?? ScreenCaptureService()
         self.dictionaryContextService = DictionaryContextService.shared
 
         self.isEnhancementEnabled = UserDefaults.standard.bool(forKey: "isAIEnhancementEnabled")
@@ -126,7 +126,13 @@ class AIEnhancementService: ObservableObject {
     }
 
     var isConfigured: Bool {
-        aiService.isAPIKeyValid
+        // The model on this Mac can become ready at any time.
+        aiService.selectedProvider == .onDevice ? OnDeviceCleanup.status == .ready : aiService.isAPIKeyValid
+    }
+
+    /// Called when a recording starts.
+    func prepare() {
+        if isEnhancementEnabled, aiService.selectedProvider == .onDevice { OnDeviceCleanup.prepare() }
     }
 
     private func waitForRateLimit() async throws {
@@ -197,6 +203,10 @@ class AIEnhancementService: ObservableObject {
             return "" // Silently return empty string instead of throwing error
         }
 
+        if aiService.selectedProvider == .onDevice {
+            return try await enhanceOnDevice(text)
+        }
+
         let formattedText = "\n<TRANSCRIPT>\n\(text)\n</TRANSCRIPT>"
         let systemMessage = getSystemMessage(for: mode)
         
@@ -206,9 +216,8 @@ class AIEnhancementService: ObservableObject {
             self.lastUserMessageSent = formattedText
         }
 
-        // Log the message being sent to AI enhancement
-        logger.notice("AI Enhancement - System Message: \(systemMessage, privacy: .public)")
-        logger.notice("AI Enhancement - User Message: \(formattedText, privacy: .public)")
+        // Other programs can read the system log, so what was said and what was on screen stay out of it.
+        logger.notice("AI Enhancement - sending \(systemMessage.count) characters of instructions and \(formattedText.count) of text")
 
         if aiService.selectedProvider == .ollama {
             do {
@@ -338,6 +347,18 @@ class AIEnhancementService: ObservableObject {
         }
     }
 
+    /// The model that comes with macOS is small. It gets short instructions of its own and no context.
+    private func enhanceOnDevice(_ text: String) async throws -> String {
+        let prompt = activePrompt
+        lastUserMessageSent = text
+        guard let prompt, prompt.id != PredefinedPrompts.defaultPromptId else {
+            lastSystemMessageSent = OnDeviceCleanup.instructions(language: OnDeviceCleanup.languageName(of: text), withExamples: false)
+            return try await OnDeviceCleanup.clean(text)
+        }
+        lastSystemMessageSent = prompt.finalPromptText
+        return AIEnhancementOutputFilter.filter(try await OnDeviceCleanup.follow(prompt.finalPromptText, text: text))
+    }
+
     private func makeRequestWithRetry(text: String, mode: EnhancementPrompt, maxRetries: Int = 3, initialDelay: TimeInterval = 1.0) async throws -> String {
         var retries = 0
         var currentDelay = initialDelay
@@ -399,6 +420,8 @@ class AIEnhancementService: ObservableObject {
     }
 
     func captureScreenContext() async {
+        // Without Context Awareness nobody would use the text, so the screen isn't read at all.
+        guard useScreenCaptureContext else { return }
         if let capturedText = await screenCaptureService.captureAndExtractText() {
             await MainActor.run {
                 self.objectWillChange.send()

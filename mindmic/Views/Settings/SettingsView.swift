@@ -10,524 +10,401 @@ struct SettingsView: View {
     @EnvironmentObject private var hotkeyManager: HotkeyManager
     @EnvironmentObject private var whisperState: WhisperState
     @EnvironmentObject private var enhancementService: AIEnhancementService
-    @StateObject private var deviceManager = AudioDeviceManager.shared
     @ObservedObject private var mediaController = MediaController.shared
-    @ObservedObject private var playbackController = PlaybackController.shared
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = true
     @AppStorage("autoUpdateCheck") private var autoUpdateCheck = true
     @AppStorage("enableAnnouncements") private var enableAnnouncements = true
+    @AppStorage("isSoundFeedbackEnabled") private var isSoundFeedbackEnabled = true
+    @AppStorage("preserveTranscriptInClipboard") private var preserveTranscriptInClipboard = false
+    @AppStorage(TextTyper.settingKey) private var typesInsteadOfPaste = false
+    @AppStorage("UseAppleScriptPaste") private var useAppleScriptPaste = false
+    @AppStorage(SoundManager.volumeKey) private var soundVolume = SoundManager.Volume.normal
+    @AppStorage(LiveTranscriber.settingKey) private var showLiveText = true
     @State private var showResetOnboardingAlert = false
-    @State private var currentShortcut = KeyboardShortcuts.getShortcut(for: .toggleMiniRecorder)
     @State private var isCustomCancelEnabled = false
 
-    
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                SettingsSection(
-                    icon: "command.circle",
-                    title: "Mindmic Shortcuts",
-                    subtitle: "Choose how you want to trigger Mindmic"
-                ) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        hotkeyView(
-                            title: "Hotkey 1",
-                            binding: $hotkeyManager.selectedHotkey1,
-                            shortcutName: .toggleMiniRecorder
-                        )
-
-                        if hotkeyManager.selectedHotkey2 != .none {
-                            Divider()
-                            hotkeyView(
-                                title: "Hotkey 2",
-                                binding: $hotkeyManager.selectedHotkey2,
-                                shortcutName: .toggleMiniRecorder2,
-                                isRemovable: true,
-                                onRemove: {
-                                    withAnimation { hotkeyManager.selectedHotkey2 = .none }
-                                }
-                            )
-                        }
-
-                        if hotkeyManager.selectedHotkey1 != .none && hotkeyManager.selectedHotkey2 == .none {
-                            HStack {
-                                Spacer()
-                                Button(action: {
-                                    withAnimation { hotkeyManager.selectedHotkey2 = .rightOption }
-                                }) {
-                                    Label("Add another hotkey", systemImage: "plus.circle.fill")
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundColor(.accentColor)
-                            }
-                        }
-
-                        Text("Quick tap to start hands-free recording (tap again to stop). Press and hold for push-to-talk (release to stop recording).")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                SettingsSection(
-                    icon: "keyboard.badge.ellipsis",
-                    title: "Other App Shortcuts",
-                    subtitle: "Additional shortcuts for Mindmic"
-                ) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        // Paste Last Transcript (Original)
-                        HStack(spacing: 12) {
-                            Text("Paste Last Transcript(Original)")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.secondary)
-                            
-                            KeyboardShortcuts.Recorder(for: .pasteLastTranscription)
-                                .controlSize(.small)
-                            
-                            InfoTip(
-                                title: "Paste Last Transcript(Original)",
-                                message: "Shortcut for pasting the most recent transcription."
-                            )
-                            
-                            Spacer()
-                        }
-
-                        // Paste Last Transcript (Enhanced)
-                        HStack(spacing: 12) {
-                            Text("Paste Last Transcript(Enhanced)")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.secondary)
-                            
-                            KeyboardShortcuts.Recorder(for: .pasteLastEnhancement)
-                                .controlSize(.small)
-                            
-                            InfoTip(
-                                title: "Paste Last Transcript(Enhanced)",
-                                message: "Pastes the enhanced transcript if available, otherwise falls back to the original."
-                            )
-                            
-                            Spacer()
-                        }
-
-                        
-
-                        // Retry Last Transcription
-                        HStack(spacing: 12) {
-                            Text("Retry Last Transcription")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.secondary)
-
-                            KeyboardShortcuts.Recorder(for: .retryLastTranscription)
-                                .controlSize(.small)
-
-                            InfoTip(
-                                title: "Retry Last Transcription",
-                                message: "Re-transcribe the last recorded audio using the current model and copy the result."
-                            )
-
-                            Spacer()
-                        }
-
-                        Divider()
-
-                        
-                        
-                        // Custom Cancel Shortcut
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 8) {
-                                Toggle(isOn: $isCustomCancelEnabled.animation()) {
-                                    Text("Custom Cancel Shortcut")
-                                }
-                                .toggleStyle(.switch)
-                                .onChange(of: isCustomCancelEnabled) { _, newValue in
-                                    if !newValue {
-                                        KeyboardShortcuts.setShortcut(nil, for: .cancelRecorder)
-                                    }
-                                }
-                                
-                                InfoTip(
-                                    title: "Dismiss Recording",
-                                    message: "Shortcut for cancelling the current recording session. Default: double-tap Escape."
-                                )
-                            }
-                            
-                            if isCustomCancelEnabled {
-                                HStack(spacing: 12) {
-                                    Text("Cancel Shortcut")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundColor(.secondary)
-                                    
-                                    KeyboardShortcuts.Recorder(for: .cancelRecorder)
-                                        .controlSize(.small)
-                                    
-                                    Spacer()
-                                }
-                                .padding(.leading, 16)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-
-                        Divider()
-
-                        // Middle-Click Toggle
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 8) {
-                                Toggle("Enable Middle-Click Toggle", isOn: $hotkeyManager.isMiddleClickToggleEnabled.animation())
-                                    .toggleStyle(.switch)
-                                
-                                InfoTip(
-                                    title: "Middle-Click Toggle",
-                                    message: "Use middle mouse button to toggle Mindmic recording."
-                                )
-                            }
-
-                            if hotkeyManager.isMiddleClickToggleEnabled {
-                                HStack(spacing: 8) {
-                                    Text("Activation Delay")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundColor(.secondary)
-                                    
-                                    TextField("", value: $hotkeyManager.middleClickActivationDelay, formatter: {
-                                        let formatter = NumberFormatter()
-                                        formatter.numberStyle = .none
-                                        formatter.minimum = 0
-                                        return formatter
-                                    }())
-                                    .textFieldStyle(PlainTextFieldStyle())
-                                    .padding(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                                    .background(Color(NSColor.textBackgroundColor))
-                                    .cornerRadius(5)
-                                    .frame(width: 70)
-                                    
-                                    Text("ms")
-                                        .foregroundColor(.secondary)
-                                    
-                                    Spacer()
-                                }
-                                .padding(.leading, 16)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-                    }
-                }
-
-                SettingsSection(
-                    icon: "speaker.wave.2.bubble.left.fill",
-                    title: "Recording Feedback",
-                    subtitle: "Customize app & system feedback"
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Toggle(isOn: .init(
-                            get: { SoundManager.shared.isEnabled },
-                            set: { SoundManager.shared.isEnabled = $0 }
-                        )) {
-                            Text("Sound feedback")
-                        }
-                        .toggleStyle(.switch)
-
-                        Toggle(isOn: $mediaController.isSystemMuteEnabled) {
-                            Text("Mute system audio during recording")
-                        }
-                        .toggleStyle(.switch)
-                        .help("Automatically mute system audio when recording starts and restore when recording stops")
-
-                        Toggle(isOn: Binding(
-                            get: { UserDefaults.standard.bool(forKey: "preserveTranscriptInClipboard") },
-                            set: { UserDefaults.standard.set($0, forKey: "preserveTranscriptInClipboard") }
-                        )) {
-                            Text("Preserve transcript in clipboard")
-                        }
-                        .toggleStyle(.switch)
-                        .help("Keep the transcribed text in clipboard instead of restoring the original clipboard content")
-
-                    }
-                }
-
+        InkPage {
+            InkHeader("Settings", art: .key)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                shortcutsSection
+                otherShortcutsSection
+                feedbackSection
                 PowerModeSettingsSection()
-
                 ExperimentalFeaturesSection()
-
-                SettingsSection(
-                    icon: "rectangle.on.rectangle",
-                    title: "Recorder Style",
-                    subtitle: "Choose your preferred recorder interface"
-                ) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Select how you want the recorder to appear on your screen.")
-                            .settingsDescription()
-                        
-                        Picker("Recorder Style", selection: $whisperState.recorderType) {
-                            Text("Notch Recorder").tag("notch")
-                            Text("Mini Recorder").tag("mini")
-                        }
-                        .pickerStyle(.radioGroup)
-                        .padding(.vertical, 4)
-                    }
-                }
-
-                SettingsSection(
-                    icon: "doc.on.clipboard",
-                    title: "Paste Method",
-                    subtitle: "Choose how text is pasted"
-                ) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Select the method used to paste text. Use AppleScript if you have a non-standard keyboard layout.")
-                            .settingsDescription()
-                        
-                        Toggle("Use AppleScript Paste Method", isOn: Binding(
-                            get: { UserDefaults.standard.bool(forKey: "UseAppleScriptPaste") },
-                            set: { UserDefaults.standard.set($0, forKey: "UseAppleScriptPaste") }
-                        ))
-                        .toggleStyle(.switch)
-                    }
-                }
-
-                SettingsSection(
-                    icon: "gear",
-                    title: "General",
-                    subtitle: "Appearance, startup, and updates"
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Toggle("Hide Dock Icon (Menu Bar Only)", isOn: $menuBarManager.isMenuBarOnly)
-                            .toggleStyle(.switch)
-                        
-                        LaunchAtLogin.Toggle()
-                            .toggleStyle(.switch)
-
-                        Toggle("Enable automatic update checks", isOn: $autoUpdateCheck)
-                            .toggleStyle(.switch)
-                            .onChange(of: autoUpdateCheck) { _, newValue in
-                                updaterViewModel.toggleAutoUpdates(newValue)
-                            }
-                        
-                        Toggle("Show app announcements", isOn: $enableAnnouncements)
-                            .toggleStyle(.switch)
-                            .onChange(of: enableAnnouncements) { _, newValue in
-                                if newValue {
-                                    AnnouncementsService.shared.start()
-                                } else {
-                                    AnnouncementsService.shared.stop()
-                                }
-                            }
-                        
-                        Button("Check for Updates Now") {
-                            updaterViewModel.checkForUpdates()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .disabled(!updaterViewModel.canCheckForUpdates)
-                        
-                        Divider()
-
-                        Button("Reset Onboarding") {
-                            showResetOnboardingAlert = true
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                    }
-                }
-                
-                SettingsSection(
-                    icon: "lock.shield",
-                    title: "Data & Privacy",
-                    subtitle: "Control transcript history and storage"
-                ) {
+                recorderStyleSection
+                pasteMethodSection
+                generalSection
+                InkGroup("Data & Privacy", note: "Control transcript history and storage") {
                     AudioCleanupSettingsView()
                 }
-                
-                SettingsSection(
-                    icon: "arrow.up.arrow.down.circle",
-                    title: "Data Management",
-                    subtitle: "Import or export your settings"
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Export your custom prompts, power modes, word replacements, keyboard shortcuts, and app preferences to a backup file. API keys are not included in the export.")
-                            .settingsDescription()
-
-                        HStack(spacing: 12) {
-                            Button {
-                                ImportExportService.shared.importSettings(
-                                    enhancementService: enhancementService, 
-                                    whisperPrompt: whisperState.whisperPrompt, 
-                                    hotkeyManager: hotkeyManager, 
-                                    menuBarManager: menuBarManager, 
-                                    mediaController: MediaController.shared, 
-                                    playbackController: PlaybackController.shared,
-                                    soundManager: SoundManager.shared,
-                                    whisperState: whisperState
-                                )
-                            } label: {
-                                Label("Import Settings...", systemImage: "arrow.down.doc")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .controlSize(.large)
-
-                            Button {
-                                ImportExportService.shared.exportSettings(
-                                    enhancementService: enhancementService, 
-                                    whisperPrompt: whisperState.whisperPrompt, 
-                                    hotkeyManager: hotkeyManager, 
-                                    menuBarManager: menuBarManager, 
-                                    mediaController: MediaController.shared, 
-                                    playbackController: PlaybackController.shared,
-                                    soundManager: SoundManager.shared,
-                                    whisperState: whisperState
-                                )
-                            } label: {
-                                Label("Export Settings...", systemImage: "arrow.up.doc")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .controlSize(.large)
-                        }
-                    }
-                }
+                dataManagementSection
+                LegalSettingsSection()
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 36)
+            .padding(.bottom, 12)
         }
-        .background(Color(NSColor.controlBackgroundColor))
         .onAppear {
             isCustomCancelEnabled = KeyboardShortcuts.getShortcut(for: .cancelRecorder) != nil
         }
-        .alert("Reset Onboarding", isPresented: $showResetOnboardingAlert) {
-            Button("Cancel", role: .cancel) { }
-            Button("Reset", role: .destructive) {
+        .inkAlert(
+            "Reset Onboarding",
+            message: "Are you sure you want to reset the onboarding? You'll see the introduction screens again the next time you launch the app.",
+            isPresented: $showResetOnboardingAlert,
+            actions: [.cancel, InkAlertAction("Reset", .destructive) {
                 // Defer state change to avoid layout issues while alert dismisses
                 DispatchQueue.main.async {
                     hasCompletedOnboarding = false
                 }
+            }]
+        )
+    }
+
+    private var shortcutsSection: some View {
+        InkGroup("Mindmic Shortcuts", note: "Choose how you want to trigger Mindmic", isFirst: true) {
+            hotkeyRow(
+                title: "Hotkey 1",
+                binding: $hotkeyManager.selectedHotkey1,
+                shortcutName: .toggleMiniRecorder
+            )
+
+            if hotkeyManager.selectedHotkey2 != .none {
+                hotkeyRow(
+                    title: "Hotkey 2",
+                    binding: $hotkeyManager.selectedHotkey2,
+                    shortcutName: .toggleMiniRecorder2,
+                    onRemove: {
+                        withAnimation { hotkeyManager.selectedHotkey2 = .none }
+                    }
+                )
             }
-        } message: {
-            Text("Are you sure you want to reset the onboarding? You'll see the introduction screens again the next time you launch the app.")
+
+            if hotkeyManager.selectedHotkey1 != .none && hotkeyManager.selectedHotkey2 == .none {
+                InkRule.row
+                InkButton("Add another hotkey", icon: .plus, kind: .outlined, size: .medium) {
+                    withAnimation { hotkeyManager.selectedHotkey2 = .rightOption }
+                }
+                .padding(.top, 10)
+            }
+
+            if hotkeyManager.selectedHotkey1.isModifierKey || hotkeyManager.selectedHotkey2.isModifierKey {
+                InkRow("Double tap to start", note: "Prevents recordings by accident. One tap still stops. Custom shortcuts are not affected.", isOn: $hotkeyManager.needsDoubleTap)
+            }
+
+            Text("Quick tap to start hands-free recording (tap again to stop). Press and hold for push-to-talk (release to stop recording).")
+                .inkNote()
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
         }
     }
-    
-    @ViewBuilder
-    private func hotkeyView(
+
+    private var otherShortcutsSection: some View {
+        InkGroup("Other App Shortcuts", note: "Additional shortcuts for Mindmic") {
+            shortcutRow(
+                "Ask the Assistant",
+                name: .askAssistant,
+                info: "Press it, ask a question, and press it again. The answer opens in a small window, where you can ask follow up questions. Text you have selected is sent along. It uses the AI provider from the Enhancement page."
+            )
+            shortcutRow(
+                "Quick History",
+                name: .quickHistory,
+                info: "Opens a small window over any app, where you can search your transcripts and paste one."
+            )
+            shortcutRow(
+                "Paste Last Transcript(Original)",
+                name: .pasteLastTranscription,
+                info: "Shortcut for pasting the most recent transcription."
+            )
+            shortcutRow(
+                "Paste Last Transcript(Enhanced)",
+                name: .pasteLastEnhancement,
+                info: "Pastes the enhanced transcript if available, otherwise falls back to the original."
+            )
+            shortcutRow(
+                "Retry Last Transcription",
+                name: .retryLastTranscription,
+                info: "Re-transcribe the last recorded audio using the current model and copy the result."
+            )
+
+            // Custom Cancel Shortcut
+            InkRow(
+                "Custom Cancel Shortcut",
+                info: InkInfo(title: "Dismiss Recording", message: "Shortcut for cancelling the current recording session. Default: double-tap Escape."),
+                isOn: $isCustomCancelEnabled.animation()
+            )
+            .onChange(of: isCustomCancelEnabled) { _, newValue in
+                if !newValue {
+                    KeyboardShortcuts.setShortcut(nil, for: .cancelRecorder)
+                }
+            }
+
+            if isCustomCancelEnabled {
+                InkRow("Cancel Shortcut") {
+                    InkShortcutRecorder("Cancel Shortcut", name: .cancelRecorder)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            // Middle-Click Toggle
+            InkRow(
+                "Mouse Button Toggle",
+                info: InkInfo(title: "Mouse Button Toggle", message: "Use a mouse button to start and stop a recording. The button still does what it normally does in the app you are in, so Back also goes back."),
+                isOn: $hotkeyManager.isMiddleClickToggleEnabled.animation()
+            )
+
+            if hotkeyManager.isMiddleClickToggleEnabled {
+                InkRow("Mouse Button") {
+                    InkPicker(title: "Mouse Button", value: Self.mouseButtonName(hotkeyManager.mouseButton), selection: $hotkeyManager.mouseButton, width: 180, options: (2...7).map { InkOption($0, Self.mouseButtonName($0)) })
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+
+                InkRow("Activation Delay") {
+                    HStack(spacing: 8) {
+                        InkNumberField(name: "Activation Delay in milliseconds", value: $hotkeyManager.middleClickActivationDelay, width: 72)
+                        Text("ms").inkBody()
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private var feedbackSection: some View {
+        InkGroup("Recording Feedback", note: "Customize app & system feedback") {
+            InkRow("Sound feedback", isOn: $isSoundFeedbackEnabled)
+            if isSoundFeedbackEnabled {
+                InkRow("Sound volume") {
+                    InkPicker(title: "Sound volume", value: soundVolume.rawValue, selection: $soundVolume, width: 150, options: SoundManager.Volume.allCases.map { InkOption($0, $0.rawValue) })
+                        .onChange(of: soundVolume) { SoundManager.shared.playStartSound() }
+                }
+            }
+            InkRow("Mute system audio during recording", isOn: $mediaController.isSystemMuteEnabled)
+                .help("Automatically mute system audio when recording starts and restore when recording stops")
+            InkRow("Preserve transcript in clipboard", isOn: $preserveTranscriptInClipboard)
+                .help("Keep the transcribed text in clipboard instead of restoring the original clipboard content")
+        }
+    }
+
+    private var recorderStyleSection: some View {
+        InkGroup("Recorder Style", note: "Choose your preferred recorder interface") {
+            Text("Select how you want the recorder to appear on your screen.")
+                .inkNote(15)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 16) {
+                RecorderStyleCard(title: "Notch Recorder", style: .notch, isSelected: whisperState.recorderType == "notch") {
+                    whisperState.recorderType = "notch"
+                }
+                RecorderStyleCard(title: "Mini Recorder", style: .mini, isSelected: whisperState.recorderType == "mini") {
+                    whisperState.recorderType = "mini"
+                }
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+
+            InkRow("Show words while you speak", note: "Works with Parakeet. The final text is still made from the whole recording.", isOn: $showLiveText)
+        }
+    }
+
+    private enum PasteMethod: String, CaseIterable {
+        case paste = "Paste"
+        case appleScript = "AppleScript paste"
+        case typing = "Type the text"
+
+        var note: String {
+            switch self {
+            case .paste: "Works in almost every app."
+            case .appleScript: "For keyboard layouts that are not standard."
+            case .typing: "For remote desktops and apps that do not take a paste. Slower with long texts. For a remote desktop, use the same keyboard layout on both computers."
+            }
+        }
+    }
+
+    private var pasteMethod: PasteMethod {
+        typesInsteadOfPaste ? .typing : useAppleScriptPaste ? .appleScript : .paste
+    }
+
+    private var pasteMethodSection: some View {
+        InkGroup("Paste Method", note: "Choose how text is pasted") {
+            InkRow("Method", note: pasteMethod.note) {
+                InkPicker(title: "Paste Method", value: pasteMethod.rawValue, selection: Binding(get: { pasteMethod }, set: { method in
+                    useAppleScriptPaste = method == .appleScript
+                    typesInsteadOfPaste = method == .typing
+                }), width: 200, options: PasteMethod.allCases.map { InkOption($0, $0.rawValue) })
+            }
+        }
+    }
+
+    private var generalSection: some View {
+        InkGroup("General", note: "Appearance, startup, and updates") {
+            InkRow("Hide Dock Icon (Menu Bar Only)", isOn: $menuBarManager.isMenuBarOnly)
+            InkRow("Launch at login") {
+                LaunchAtLogin.Toggle().toggleStyle(.ink)
+            }
+            InkRow("Enable automatic update checks", isOn: $autoUpdateCheck)
+                .onChange(of: autoUpdateCheck) { _, newValue in
+                    updaterViewModel.toggleAutoUpdates(newValue)
+                }
+            InkRow("Show app announcements", isOn: $enableAnnouncements)
+                .onChange(of: enableAnnouncements) { _, newValue in
+                    if newValue {
+                        AnnouncementsService.shared.start()
+                    } else {
+                        AnnouncementsService.shared.stop()
+                    }
+                }
+            InkRule.row
+            HStack(spacing: 10) {
+                InkButton("Check for Updates Now", kind: .outlined, size: .medium) {
+                    updaterViewModel.checkForUpdates()
+                }
+                .disabled(!updaterViewModel.canCheckForUpdates)
+                InkButton("Reset Onboarding", icon: .redo, kind: .outlined, size: .medium) {
+                    showResetOnboardingAlert = true
+                }
+            }
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private var dataManagementSection: some View {
+        InkGroup("Data Management", note: "Import or export your settings") {
+            Text("Export your custom prompts, power modes, word replacements, keyboard shortcuts, and app preferences to a backup file. API keys are not included in the export.")
+                .inkNote(15)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                InkButton("Import Settings...", icon: .folder, kind: .outlined, size: .medium) {
+                    ImportExportService.shared.importSettings(
+                        enhancementService: enhancementService,
+                        whisperPrompt: whisperState.whisperPrompt,
+                        hotkeyManager: hotkeyManager,
+                        menuBarManager: menuBarManager,
+                        mediaController: MediaController.shared,
+                        playbackController: PlaybackController.shared,
+                        soundManager: SoundManager.shared,
+                        whisperState: whisperState
+                    )
+                }
+
+                InkButton("Export Settings...", icon: .save, kind: .outlined, size: .medium) {
+                    ImportExportService.shared.exportSettings(
+                        enhancementService: enhancementService,
+                        whisperPrompt: whisperState.whisperPrompt,
+                        hotkeyManager: hotkeyManager,
+                        menuBarManager: menuBarManager,
+                        mediaController: MediaController.shared,
+                        playbackController: PlaybackController.shared,
+                        soundManager: SoundManager.shared,
+                        whisperState: whisperState
+                    )
+                }
+            }
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private static func mouseButtonName(_ button: Int) -> String {
+        switch button {
+        case 2: "Middle"
+        case 3: "Back"
+        case 4: "Forward"
+        default: "Button \(button + 1)"
+        }
+    }
+
+    private func shortcutRow(_ title: String, name: KeyboardShortcuts.Name, info: String) -> some View {
+        InkRow(title, info: InkInfo(title: title, message: info)) {
+            InkShortcutRecorder(title, name: name)
+        }
+    }
+
+    private func hotkeyRow(
         title: String,
         binding: Binding<HotkeyManager.HotkeyOption>,
         shortcutName: KeyboardShortcuts.Name,
-        isRemovable: Bool = false,
         onRemove: (() -> Void)? = nil
     ) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.secondary)
-            
-            Menu {
-                ForEach(HotkeyManager.HotkeyOption.allCases, id: \.self) { option in
-                    Button(action: {
-                        binding.wrappedValue = option
-                    }) {
-                        HStack {
-                            Text(option.displayName)
-                            if binding.wrappedValue == option {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
+        InkRow(title) {
+            HStack(spacing: 8) {
+                if binding.wrappedValue == .custom {
+                    InkShortcutRecorder(title, name: shortcutName)
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(binding.wrappedValue.displayName)
-                        .foregroundColor(.primary)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(6)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+
+                InkPicker(
+                    title: title,
+                    value: binding.wrappedValue.displayName,
+                    selection: binding,
+                    width: binding.wrappedValue == .custom ? 120 : 222,
+                    options: HotkeyManager.HotkeyOption.allCases.map { InkOption($0, $0.displayName) }
                 )
-            }
-            .menuStyle(.borderlessButton)
-            
-            if binding.wrappedValue == .custom {
-                KeyboardShortcuts.Recorder(for: shortcutName)
-                    .controlSize(.small)
-            }
-            
-            Spacer()
-            
-            if isRemovable {
-                Button(action: {
-                    onRemove?()
-                }) {
-                    Image(systemName: "minus.circle.fill")
-                        .foregroundColor(.red)
+
+                if let onRemove {
+                    InkButton(icon: .minus, name: "Remove \(title)", height: 40, action: onRemove)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
 }
 
-struct SettingsSection<Content: View>: View {
-    let icon: String
+/// One of the two recorders as a small picture, to choose from.
+private struct RecorderStyleCard: View {
+    enum Style { case notch, mini }
+
     let title: String
-    let subtitle: String
-    let content: Content
-    var showWarning: Bool = false
-    
-    init(icon: String, title: String, subtitle: String, showWarning: Bool = false, @ViewBuilder content: () -> Content) {
-        self.icon = icon
-        self.title = title
-        self.subtitle = subtitle
-        self.showWarning = showWarning
-        self.content = content()
-    }
-    
+    let style: Style
+    let isSelected: Bool
+    let action: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                    .foregroundColor(showWarning ? .red : .accentColor)
-                    .frame(width: 24, height: 24)
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.headline)
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundColor(showWarning ? .red : .secondary)
-                }
-                
-                if showWarning {
-                    Spacer()
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
-                        .help("Permission required for Mindmic to function properly")
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                picture
+                    .frame(width: 206, height: 112)
+                    .background(isSelected ? Ink.pink : Ink.track)
+                    .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
+                HStack(spacing: 9) {
+                    InkRadio(isOn: isSelected)
+                    Text(title).inkLabel()
                 }
             }
-            
-            Divider()
-                .padding(.vertical, 4)
-            
-            content
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardBackground(isSelected: showWarning, useAccentGradientWhenSelected: true))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(showWarning ? Color.red.opacity(0.5) : Color.clear, lineWidth: 1)
-        )
+        .buttonStyle(InkBareStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
-}
 
-// Add this extension for consistent description text styling
-extension Text {
-    func settingsDescription() -> some View {
-        self
-            .font(.system(size: 13))
-            .foregroundColor(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private var picture: some View {
+        Canvas { context, _ in
+            context.translateBy(x: 2, y: 2)
+            let ink = GraphicsContext.Shading.color(Ink.Shades.ink.fixed)
+            let dots = GraphicsContext.Shading.color(Ink.Shades.onInk.fixed)
+            func bars(from x: CGFloat, middle: CGFloat, _ heights: [CGFloat]) {
+                for (index, height) in heights.enumerated() {
+                    let bar = CGRect(x: x + CGFloat(index) * 5, y: middle - height / 2, width: 3, height: height)
+                    context.fill(Path(bar), with: .color(Ink.Shades.pink.fixed))
+                }
+            }
+            func dot(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) {
+                context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: dots)
+            }
+            switch style {
+            case .notch:
+                context.fill(SVGPath.path("M0 0H202V6H172V20Q172 28 164 28H38Q30 28 30 20V6H0Z"), with: ink)
+                bars(from: 138, middle: 14, [6, 12, 9, 14, 7, 10])
+                dot(44, 14, 4)
+                dot(58, 14, 4)
+            case .mini:
+                context.fill(Path(CGRect(x: 41, y: 60, width: 120, height: 30)), with: ink)
+                bars(from: 78, middle: 75, [6, 12, 18, 10, 20, 14, 8, 16, 11, 6])
+                dot(56, 75, 4.5)
+                dot(146, 75, 4.5)
+            }
+        }
     }
 }

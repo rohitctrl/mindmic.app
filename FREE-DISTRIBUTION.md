@@ -294,7 +294,7 @@ brew uninstall --cask mindmic
 
 ### Open Source Licensing
 
-- **MIT License** - Permissive license for free distribution
+- **GNU General Public License, version 3** - Every copy comes with the license, and its complete source code is available next to the download
 - **Third-party dependencies** - Ensure all dependencies have compatible licenses
 - **Attribution** - Proper credit for all used libraries and tools
 

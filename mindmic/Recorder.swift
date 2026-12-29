@@ -16,6 +16,8 @@ class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var audioLevelCheckTask: Task<Void, Never>?
     private var audioMeterUpdateTask: Task<Void, Never>?
     private var hasDetectedAudioInCurrentSession = false
+    /// Keeps the screen on while the user dictates without touching the Mac.
+    private var stayAwake: NSObjectProtocol?
     
     enum RecorderError: Error {
         case couldNotStartRecording
@@ -106,6 +108,10 @@ class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
                 throw RecorderError.couldNotStartRecording
             }
             
+            if stayAwake == nil {
+                stayAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Recording")
+            }
+            
             Task { [weak self] in
                 guard let self = self else { return }
                 await self.playbackController.pauseMedia()
@@ -155,6 +161,10 @@ class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         audioMeterUpdateTask?.cancel()
         recorder?.stop()
         recorder = nil
+        if let stayAwake {
+            ProcessInfo.processInfo.endActivity(stayAwake)
+            self.stayAwake = nil
+        }
         audioMeter = AudioMeter(averagePower: 0, peakPower: 0)
         
         Task {

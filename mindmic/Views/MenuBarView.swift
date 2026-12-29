@@ -53,8 +53,7 @@ struct MenuBarView: View {
                         enhancementService.setActivePrompt(prompt)
                     } label: {
                         HStack {
-                            Image(systemName: prompt.icon.rawValue)
-                                .foregroundColor(.accentColor)
+                            Image(nsImage: prompt.icon.ink.image(size: 16))
                             Text(prompt.title)
                             if enhancementService.selectedPromptId == prompt.id {
                                 Spacer()
@@ -179,6 +178,14 @@ struct MenuBarView: View {
             
             Button("Copy Last Transcription") {
                 LastTranscriptionService.copyLastTranscription(from: whisperState.modelContext)
+            }
+            
+            Button("Ask the Assistant") {
+                Assistant.shared.open(whisperState)
+            }
+            
+            Button("Quick History") {
+                QuickHistory.shared.toggle(context: whisperState.modelContext)
             }
             
             Button("History") {

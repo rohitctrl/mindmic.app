@@ -31,17 +31,19 @@ class MiniRecorderPanel: NSPanel {
     }
     
     static func calculateWindowMetrics() -> NSRect {
+        let block = MiniRecorderView.block
+        let width = block.width + MiniRecorderView.slip
+        let height = block.height + MiniRecorderView.slip
+
         guard let screen = NSScreen.main else {
-            return NSRect(x: 0, y: 0, width: 184, height: 40)
+            return NSRect(x: 0, y: 0, width: width, height: height)
         }
 
-        let width: CGFloat = 184
-        let height: CGFloat = 40
         let padding: CGFloat = 24
 
         let visibleFrame = screen.visibleFrame
         let centerX = visibleFrame.midX
-        let xPosition = centerX - (width / 2)
+        let xPosition = centerX - (block.width / 2)
         let yPosition = visibleFrame.minY + padding
 
         return NSRect(

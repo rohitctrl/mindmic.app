@@ -7,88 +7,63 @@ struct AnnouncementView: View {
     let onLearnMore: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white)
+                    .ink(24, .heavy, tracking: -0.045, line: 24)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
 
-                Spacer()
-
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                }
-                .buttonStyle(PlainButtonStyle())
+                InkCross(name: "Close", action: onClose)
             }
 
             if !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView {
                     Text(description)
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.9))
+                        .ink(14, line: 19)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .inkScroll()
                 .frame(maxHeight: 120)
+                .padding(.top, 9)
             }
 
             HStack(spacing: 8) {
-                Button(action: onLearnMore) {
-                    Text("Learn more")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.black)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(PlainButtonStyle())
-
-                Button(action: onClose) {
-                    Text("Dismiss")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.9))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(PlainButtonStyle())
+                InkButton("Learn more", size: .medium, height: 38, action: onLearnMore)
+                InkButton("Dismiss", kind: .outlined, size: .medium, height: 38, action: onClose)
             }
+            .padding(.top, 14)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(minWidth: 360, idealWidth: 420)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.clear)
-                .background(
-                    ZStack {
-                        // Match Mini Recorder background layers
-                        Color.black.opacity(0.9)
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(0.95),
-                                Color(red: 0.15, green: 0.15, blue: 0.15).opacity(0.9)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        VisualEffectView(material: .hudWindow, blendingMode: .withinWindow)
-                            .opacity(0.05)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.3), lineWidth: 0.5)
-        )
+        .padding(EdgeInsets(top: 18, leading: 19, bottom: 19, trailing: 19))
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Ink.ink)
+        .background(Ink.paper)
+        .overlay { Rectangle().strokeBorder(Ink.ink, lineWidth: 2) }
     }
 }
 
+/// A plain cross that closes a small window.
+private struct InkCross: View {
+    let name: String
+    let action: () -> Void
+    @State private var isHovered = false
 
- 
-
+    var body: some View {
+        Button(action: action) {
+            InkSymbol(.cross, size: 14, weight: 2.6)
+                .frame(width: 26, height: 26)
+                .foregroundStyle(isHovered ? Ink.onPink : Ink.ink)
+                .background(isHovered ? Ink.pink : .clear)
+        }
+        .buttonStyle(InkBareStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(name)
+        // The cross itself lines up with the text, not its larger click area.
+        .padding(-6)
+    }
+}

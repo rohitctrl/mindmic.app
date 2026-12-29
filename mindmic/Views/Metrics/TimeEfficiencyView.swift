@@ -5,6 +5,7 @@ struct TimeEfficiencyView: View {
     
     private let totalRecordedTime: TimeInterval
     private let estimatedTypingTime: TimeInterval
+    @Environment(\.colorScheme) private var colorScheme
     
     // Computed properties for efficiency metrics
     private var timeSaved: TimeInterval {
@@ -32,144 +33,81 @@ struct TimeEfficiencyView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            mainContent
-        }
-    }
-    
-    // MARK: - Main Content View
-    
-    private var mainContent: some View {
-        VStack(spacing: 24) {
             headerSection
-            timeComparisonSection
-            bottomSection
+            InkRule(3)
+            VStack(spacing: 14) {
+                bottomSection
+                timeComparisonSection
+            }
+            .padding(.horizontal, 36)
+            .padding(.top, 18)
+            .padding(.bottom, 16)
+            InkRule(2)
         }
-        .padding(.vertical, 24)
-        .background(Color(.controlBackgroundColor))
-        .cornerRadius(10)
-        .shadow(radius: 2)
     }
     
     // MARK: - Subviews
     
+    /// The number is printed in green over a pink disc.
     private var headerSection: some View {
-        VStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("You are")
-                    .font(.system(size: 32, weight: .bold))
-                
-                Text("\(efficiencyMultiplierFormatted) Faster")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(efficiencyGradient)
-                
-                Text("with Mindmic")
-                    .font(.system(size: 32, weight: .bold))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+        let isDark = colorScheme == .dark
+        let disc = InkArt(
+            pink: InkPlate([.fill(.dot(isDark ? 316 : 452, 132, 168))]),
+            green: InkPlate([]),
+            pinkInk: isDark ? Color(red: 0.76, green: 0.24, blue: 0.48) : Ink.print
+        )
+        return ZStack(alignment: .topLeading) {
+            InkPrintView(art: disc, anchor: .topLeading)
+            Text(efficiencyMultiplierFormatted)
+                .font(InkFont.font(226, .heavy))
+                .tracking(-0.075 * 226)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 480, alignment: .leading)
+                .frame(height: 190)
+                .foregroundStyle(Ink.green)
+                .blendMode(isDark ? .screen : .multiply)
+                .offset(x: 24, y: 52)
+            Text("You are")
+                .ink(34, .heavy, tracking: -0.045, line: 36)
+                .offset(x: 38, y: 30)
+            InkTitle("Faster", "with Mindmic", size: 34, tracking: -0.045, leading: 33 / 34)
+                .offset(x: 506, y: 151)
         }
-        .padding(.horizontal, 24)
+        .frame(height: 243, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .compositingGroup()
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("You are \(efficiencyMultiplierFormatted) Faster with Mindmic")
+        .accessibilityAddTraits(.isHeader)
     }
     
     private var timeComparisonSection: some View {
-        HStack(spacing: 16) {
-            TimeBlockView(
-                duration: totalRecordedTime,
-                label: "SPEAKING TIME",
-                icon: "mic.circle.fill",
-                color: .green
-            )
-            
-            TimeBlockView(
-                duration: estimatedTypingTime,
-                label: "TYPING TIME",
-                icon: "keyboard.fill",
-                color: .orange
-            )
+        let longest = max(totalRecordedTime, estimatedTypingTime, 1)
+        return VStack(spacing: 0) {
+            TimeBlockView(duration: totalRecordedTime, label: "Speaking time", share: totalRecordedTime / longest, color: Ink.hot)
+            TimeBlockView(duration: estimatedTypingTime, label: "Typing time", share: estimatedTypingTime / longest, color: Ink.green)
         }
-        .padding(.horizontal, 24)
     }
     
     private var bottomSection: some View {
-        HStack {
-            timeSavedView
-            Spacer()
-            reportIssueButton
-        }
-        .padding(.horizontal, 24)
-    }
-    
-    private var timeSavedView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("YOU'VE SAVED ⏳")
-                .font(.system(size: 13, weight: .heavy))
-                .tracking(4)
-                .foregroundColor(.secondary)
-            
-            Text(formatDuration(timeSaved))
-                .font(.system(size: 32, weight: .black, design: .rounded))
-                .foregroundStyle(accentGradient)
-        }
-    }
-    
-    private var reportIssueButton: some View {
-        ZStack {
-            Button(action: {
+        HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("You've saved").inkCaption()
+                Text(formatDuration(timeSaved))
+                    .ink(44, .heavy, tracking: -0.05, line: 42)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 16)
+            InkButton("Feedback or Issues?", icon: .help, kind: .outlined, size: .medium) {
                 EmailSupport.openSupportEmail()
-            }) {
-                HStack(alignment: .center, spacing: 12) {
-                    // Left icon
-                    Image(systemName: "exclamationmark.bubble.fill")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.white)
-
-                    // Center text
-                    Text("Feedback or Issues?")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
-
-                    Spacer(minLength: 8)
-                }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
-                .background(accentGradient)
-                .cornerRadius(10)
             }
-            .buttonStyle(.plain)
-            .shadow(color: Color.accentColor.opacity(0.2), radius: 3, y: 1)
-            .frame(maxWidth: 280)
-
-            // Copy system info button overlaid and centered vertically
-            HStack {
-                Spacer()
-                CopySystemInfoButton()
-                    .padding(.trailing, 8)
-            }
-            .frame(maxWidth: 280)
+            CopySystemInfoButton()
         }
-        .frame(maxWidth: 280)
-    }
-    
-    private var efficiencyGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color.green,
-                Color.green.opacity(0.7)
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-    }
-    
-    private var accentGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color(nsColor: .controlAccentColor),
-                Color(nsColor: .controlAccentColor).opacity(0.8)
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
     }
     
     // MARK: - Utility Methods
@@ -184,10 +122,11 @@ struct TimeEfficiencyView: View {
 
 // MARK: - Helper Struct
 
+/// One time as a number and as a bar, on a strip of dots that is as long as the longest time.
 struct TimeBlockView: View {
     let duration: TimeInterval
     let label: String
-    let icon: String
+    let share: Double
     let color: Color
     
     private func formatDuration(_ duration: TimeInterval) -> String {
@@ -198,29 +137,26 @@ struct TimeBlockView: View {
     }
     
     var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: icon)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundColor(color)
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text(formatDuration(duration))
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                
-                Text(label)
-                    .font(.system(size: 12, weight: .heavy))
-                    .tracking(2)
-                    .foregroundColor(.secondary)
+        HStack(spacing: 14) {
+            Text(label)
+                .inkCaption()
+                .frame(width: 102, alignment: .leading)
+            Text(formatDuration(duration))
+                .ink(19, .heavy, tracking: -0.03)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 112, alignment: .leading)
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    InkTone(spacing: 7) { _, _ in 0.34 }
+                    Rectangle().fill(color).frame(width: proxy.size.width * share)
+                }
             }
-            
-            Spacer()
+            .frame(height: 22)
+            .clipped()
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(color.opacity(0.1))
-        )
+        .frame(height: 29)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -229,39 +165,17 @@ private struct CopySystemInfoButton: View {
     @State private var isCopied: Bool = false
 
     var body: some View {
-        Button(action: {
+        InkButton(icon: isCopied ? .tick : .copy, name: "Copy system information") {
             copySystemInfo()
-        }) {
-            Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.white.opacity(0.9))
-                .padding(8)
-                .background(
-                    Circle()
-                        .fill(Color.white.opacity(0.2))
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(0.3), lineWidth: 1)
-                        )
-                )
-                .rotationEffect(.degrees(isCopied ? 360 : 0))
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isCopied ? 1.1 : 1.0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isCopied)
     }
 
     private func copySystemInfo() {
         SystemInfoService.shared.copySystemInfoToClipboard()
-
-        withAnimation {
-            isCopied = true
-        }
+        isCopied = true
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            withAnimation {
-                isCopied = false
-            }
+            isCopied = false
         }
     }
 }
